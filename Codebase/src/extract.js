@@ -297,11 +297,73 @@ async function extractPdfText(filePath) {
  * numPages is always null for this type, same convention as the "no
  * page count available" case everywhere else in this app (the
  * documents list already shows "—" for that).
+ *
+ * `convertImage` below is a real, observed-in-production fix, not a
+ * precaution: mammoth's DEFAULT image handling (what this function
+ * used before this option existed) inlines every embedded image as a
+ * base64 data URI directly in the HTML it returns — `<img
+ * src="data:image/png;base64,...">`. Turndown then carries that
+ * straight into the Markdown as `![](data:image/png;base64,...)`,
+ * and that base64 string has NO internal whitespace at all — tens or
+ * hundreds of KB of one single "word" by every whitespace-based size
+ * check this app uses (chunker.js's wordCount/wordSplit). A real
+ * uploaded document (two embedded screenshots, 390KB and 41KB)
+ * produced a 520,000-character and a 55,000-character token this way,
+ * which blew straight through chunker.js's 1800-char-per-chunk ceiling
+ * (one resulting chunk came out to 519,933 characters) and in turn
+ * Ollama's embedding endpoint's hard token-context limit —
+ * `Ollama /api/embeddings failed: 500 {"error":"the input length
+ * exceeds the context length"}`. The exact same source document
+ * converted to PDF first imports fine, not because PDF handles this
+ * better, but because pdf-parse only ever reads a PDF's TEXT layer —
+ * it has no concept of embedded images at all, so the image data
+ * never becomes part of the extracted text in that path to begin
+ * with.
+ *
+ * This app's RAG pipeline only ever sends TEXT to the embedding/chat
+ * models — there was never any path that did anything useful with an
+ * embedded image's actual pixel data anyway — so the fix is simply to
+ * never read/encode it in the first place: `mammoth.images.imgElement`
+ * takes a callback per image and uses whatever plain object it
+ * returns as that `<img>` tag's attributes; as long as the callback
+ * never calls `image.read(...)`/`readAsBase64String()` (the default
+ * handler, `mammoth.images.dataUri`, is the one that does), no base64
+ * encoding happens at all — not just "happens but gets discarded
+ * later," genuinely skipped, which is also strictly cheaper than the
+ * old behavior for any document with large embedded images. Turndown
+ * then renders the resulting bare `<img alt="...">` (no `src`) as a
+ * short `![...]()` Markdown image reference instead of a giant data
+ * URI — enough to leave a visible trace in the chunk that an image
+ * was there, without its data ever reaching the chunker.
  * @param {string} filePath
  * @returns {Promise<{text: string, numPages: null}>}
  */
 async function extractDocxText(filePath) {
-  const result = await mammoth.convertToHtml({ path: filePath });
+  const result = await mammoth.convertToHtml(
+    { path: filePath },
+    {
+      convertImage: mammoth.images.imgElement(function (image) {
+        // Deliberately does NOT call image.read()/readAsBase64String()
+        // -- see this function's own doc comment above for why that
+        // omission is the entire point. image.altText is Word's own
+        // alt-text for the image when the document's author set one;
+        // falling back to a generic label when it's absent still
+        // leaves a readable marker in the chunk ("an image was here")
+        // rather than silently vanishing the image with no trace.
+        //
+        // `src: '#'` is required, not decorative: turndown's own img
+        // rule (see node_modules/turndown's image replacement)
+        // returns an EMPTY STRING whenever `src` is falsy, discarding
+        // the alt text along with it -- confirmed directly, the first
+        // version of this fix (alt text only, no src) silently
+        // produced NO marker at all, not even "image omitted",
+        // anywhere in the extracted text. A placeholder href keeps
+        // turndown actually emitting the `![image omitted](#)` line
+        // instead of dropping the whole node.
+        return Promise.resolve({ alt: image.altText || 'image omitted', src: '#' });
+      }),
+    }
+  );
   const markdown = turndownService.turndown(result.value);
   return { text: cleanExtractedText(markdown), numPages: null };
 }

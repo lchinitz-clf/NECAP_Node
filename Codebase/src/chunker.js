@@ -102,6 +102,39 @@ function wordSplit(text, maxWords, maxChars) {
   const pieces = [];
   let start = 0;
   while (start < words.length) {
+    // A single "word" that ALREADY exceeds maxChars on its own has no
+    // internal whitespace for this function to find any seam in at
+    // all — the inner loop below only ever checks maxChars once
+    // end > start (see its own comment), specifically to guarantee at
+    // least one word always makes forward progress, which means the
+    // very first word of any piece was never actually being checked
+    // against maxChars. That's harmless for ordinary text (even a
+    // 100-character garbled word is nothing), but a real production
+    // bug surfaced it: a base64-encoded embedded image, carried
+    // through as literal text by extractDocxText() before that
+    // extractor stopped inlining images this way (see extract.js's
+    // own doc comment on convertImage), produced a single 520,000-
+    // character "word" with zero whitespace in it, which sailed
+    // straight through as one piece, blowing past the 1800-char
+    // ceiling by nearly 300x and in turn Ollama's embedding context
+    // limit. extract.js's fix stops that specific source, but this is
+    // the general backstop for ANY future source of the same shape
+    // (a stray data URI pasted into a .txt file, an extraction bug in
+    // a format added later, a long unbroken identifier) — same
+    // "maxChars is a backstop that doesn't depend on upstream cleanup
+    // catching everything" philosophy as this function's own module
+    // doc comment already states. Splits the word's own characters
+    // into maxChars-sized pieces directly, rather than ever letting
+    // one whitespace-free run become an unbounded single piece.
+    if (words[start].length > maxChars) {
+      const word = words[start];
+      for (let i = 0; i < word.length; i += maxChars) {
+        pieces.push(word.slice(i, i + maxChars));
+      }
+      start++;
+      continue;
+    }
+
     let end = start;
     let charCount = 0;
     while (end < words.length && end - start < maxWords) {
