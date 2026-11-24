@@ -560,6 +560,15 @@ td.cat-not-addressed { color: #b91c1c; font-weight: 600; }
    server) renders as a plain, non-clickable <span class="chip"> with
    no color, since there's nothing to open. */
 .sources-cell { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+/* Capability pills under the chat-model picker (parameter size,
+   context length, quantization, and whatever Ollama's /api/show
+   reports — "thinking", "vision", "tools", etc.) — same .chip look
+   as the sources chips above, just in their own row with a little
+   breathing room from the select above them. Empty (no model
+   selected, or /api/show failed) and just collapses to nothing. */
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.chip-row .chip { color: var(--text-soft, inherit); }
 .chip {
   display: inline-block;
   border: 1px solid var(--border);

@@ -352,4 +352,59 @@ async function listModels() {
   return (data.models || []).map((m) => m.name);
 }
 
-module.exports = { embed, chat, listModels };
+/**
+ * Looks up what a single pulled model is actually capable of, via
+ * Ollama's `/api/show` — this is the only place that information
+ * lives; `/api/tags` (listModels() above) returns names only. Used to
+ * render small capability "pills" (context length, parameter size,
+ * quantization, and whatever Ollama reports in `capabilities` —
+ * e.g. "thinking", "vision", "tools") next to the chat-model picker,
+ * so that's read live per model rather than guessed from the model
+ * name.
+ *
+ * Two response fields need normalizing before they're UI-ready:
+ *   - `model_info`'s context-length key is namespaced per model
+ *     architecture (e.g. "qwen2.context_length", "llama.context_length",
+ *     "gemma4.context_length") rather than having one fixed name, so
+ *     this just finds whichever key ends in ".context_length" instead
+ *     of hardcoding an architecture prefix.
+ *   - `capabilities` always includes "completion" for any usable chat
+ *     model — not worth a pill on its own — so that one is filtered
+ *     out here rather than in every caller.
+ *
+ * @param {string} name - exact pulled model name/tag, e.g. "qwen2.5:14b".
+ * @returns {Promise<{capabilities: string[], parameterSize: ?string, quantizationLevel: ?string, family: ?string, contextLength: ?number}>}
+ */
+async function getModelInfo(name) {
+  let res;
+  try {
+    res = await fetch(`${OLLAMA_BASE_URL}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: name }),
+    });
+  } catch (err) {
+    throw new Error(
+      `Could not reach Ollama at ${OLLAMA_BASE_URL}. Is "ollama serve" running? (${err.message})`
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(`Ollama /api/show failed: ${res.status} ${await res.text()}`);
+  }
+
+  const data = await res.json();
+  const details = data.details || {};
+  const modelInfo = data.model_info || {};
+  const contextKey = Object.keys(modelInfo).find((k) => k.endsWith('.context_length'));
+
+  return {
+    capabilities: (data.capabilities || []).filter((c) => c !== 'completion'),
+    parameterSize: details.parameter_size || null,
+    quantizationLevel: details.quantization_level || null,
+    family: details.family || null,
+    contextLength: contextKey ? modelInfo[contextKey] : null,
+  };
+}
+
+module.exports = { embed, chat, listModels, getModelInfo };

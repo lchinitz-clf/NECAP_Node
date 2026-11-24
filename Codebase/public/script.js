@@ -231,7 +231,7 @@ function matchContextWindowSuggestion(modelName) {
   return CONTEXT_WINDOW_SUGGESTIONS.find((s) => s.pattern.test(modelName || ''));
 }
 
-let chatModelSelect, chatModelHint;
+let chatModelSelect, chatModelHint, chatModelPillsEl;
 let temperatureInput, temperatureSuggestionWrap, temperatureSuggestionText, temperatureSuggestionApplyBtn;
 let queryAdvancedSettings;
 // The Advanced settings panel the Consistency field itself lives
@@ -542,6 +542,7 @@ async function refreshModels() {
       updateTemperatureSuggestion();
       resetContextWindowForModel();
       updateContextWindowSuggestion();
+      refreshChatModelPills();
       return;
     }
 
@@ -565,6 +566,7 @@ async function refreshModels() {
     updateTemperatureSuggestion();
     resetContextWindowForModel();
     updateContextWindowSuggestion();
+    refreshChatModelPills();
   } catch (err) {
     console.warn('Could not load model list:', err);
     chatModelSelect.innerHTML = '';
@@ -577,7 +579,57 @@ async function refreshModels() {
     updateTemperatureSuggestion();
     resetContextWindowForModel();
     updateContextWindowSuggestion();
+    refreshChatModelPills();
   }
+}
+
+// Fetches and renders small capability "pills" (parameter size,
+// context length, quantization, and whatever Ollama's /api/show
+// reports as this model's capabilities — e.g. "thinking", "vision",
+// "tools") for whichever model is currently selected in #chatModel.
+// Unlike refreshModels() above (one /api/tags call for every pulled
+// model), /api/show is a per-model lookup, so this only ever fetches
+// for the one model actually selected — called on every chat-model
+// change, and once up front by refreshModels() once the dropdown's
+// initial selection is known.
+async function refreshChatModelPills() {
+  if (!chatModelPillsEl) return;
+  const name = chatModelSelect.value;
+  chatModelPillsEl.innerHTML = '';
+  if (!name) return;
+
+  // Stamped so a slow response for a since-abandoned selection can't
+  // overwrite pills for whatever model is selected by the time it
+  // resolves (the user can switch models faster than Ollama replies).
+  const requestedFor = name;
+  try {
+    const res = await fetch(`/models/info?name=${encodeURIComponent(name)}`);
+    const data = await res.json();
+    if (chatModelSelect.value !== requestedFor) return;
+    if (!res.ok) throw new Error(data.error || 'Failed to load model info');
+
+    const pills = [];
+    if (data.parameterSize) pills.push(data.parameterSize);
+    if (data.contextLength) pills.push(`${formatPillContextLength(data.contextLength)} context`);
+    for (const cap of data.capabilities || []) pills.push(cap);
+    if (data.quantizationLevel) pills.push(data.quantizationLevel);
+
+    chatModelPillsEl.innerHTML = pills.map((p) => `<span class="chip">${escapeHtml(String(p))}</span>`).join('');
+  } catch (err) {
+    // Not worth surfacing as an error state the way a missing model
+    // list is (chatModelHint above) — these pills are a nice-to-have
+    // alongside a dropdown that's already working fine, so a failure
+    // here (e.g. an older Ollama without /api/show's `capabilities`
+    // field) just quietly leaves the row empty.
+    if (chatModelSelect.value !== requestedFor) return;
+    console.warn('Could not load model info:', err);
+    chatModelPillsEl.innerHTML = '';
+  }
+}
+
+// e.g. 131072 -> "131K", 4096 -> "4K", 512 -> "512".
+function formatPillContextLength(n) {
+  return n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 }
 
 let idealTopicSelect, idealTopicHint;
@@ -3423,6 +3475,8 @@ function init() {
 
   chatModelSelect = document.getElementById('chatModel');
   chatModelHint = document.getElementById('chatModelHint');
+  chatModelPillsEl = document.getElementById('chatModelPills');
+  chatModelSelect.addEventListener('change', refreshChatModelPills);
 
   temperatureInput = document.getElementById('temperature');
   temperatureSuggestionWrap = document.getElementById('temperatureSuggestion');

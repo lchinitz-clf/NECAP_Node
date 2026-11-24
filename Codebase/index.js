@@ -24,7 +24,7 @@ const multer = require('multer');
 const fs = require('fs');
 const { extractText, SUPPORTED_EXTENSIONS } = require('./src/extract');
 const { chunkText } = require('./src/chunker');
-const { embed, chat, listModels } = require('./src/ollamaClient');
+const { embed, chat, listModels, getModelInfo } = require('./src/ollamaClient');
 const { listDocuments, getChunk, listChunksForDocument, deleteDocument } = require('./src/store');
 const { hybridSearch, hybridSearchPerDocument } = require('./src/hybridSearch');
 const { embedDocumentIntoWorkspace, rebuildWorkspaceIndex } = require('./src/embedPipeline');
@@ -260,6 +260,29 @@ app.get('/models', async (req, res) => {
   try {
     const models = await listModels();
     res.json({ models });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /models/info?name=<model>
+ *
+ * Capability "pills" for the chat-model picker: context length,
+ * parameter size, quantization level, and whatever Ollama's
+ * /api/show reports for this model's capabilities (e.g. "thinking",
+ * "vision", "tools"). Kept separate from GET /models above — that
+ * route lists every pulled model from one /api/tags call, while this
+ * needs one extra Ollama round-trip per model, so the UI only calls
+ * it for whichever single model is currently selected.
+ */
+app.get('/models/info', async (req, res) => {
+  const { name } = req.query;
+  if (!name) return res.status(400).json({ error: 'Missing required "name" query parameter' });
+  try {
+    const info = await getModelInfo(name);
+    res.json(info);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
