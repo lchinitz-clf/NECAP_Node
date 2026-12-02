@@ -24,50 +24,105 @@
 </p>
 
 <p>
-  The portal has a structured database of approximately 900 policy
-  initiatives drawn from state-level climate adaptation, coastal
-  resilience and hazard mitigation plans; a chatbot to interact with
-  the policy data; and a system to accelerate the evaluation of
-  climate adaptation plans using sets of critical questions curated by
-  experts from the Conservation Law Foundation.
+  <h2>High Level Description</h2>
+  This tool helps CLF experts efficiently explore large documents or sets of documents.  It uses an LLM to allow 
+  a user to ask a question, or series of questions, and it then provides an answer to that question (or questions)
+  based only on the material it has been given. <strong>This is a very important point.</strong>  <i>The tool does not allow the LLM
+  to respond to questions based on anything other than the material it has been given.  It cannot use its own
+  training information, its only job is to provide useful responses to natural language queries about a specific
+  document set.></i><br/>
+  Another important point to understand is that this entire tool is run <strong>locally</strong>.  No information is pushed to 
+  the internet, sent to an "AI" company (like Anthropic, etc.) or anywhere else.  The tool is hosted on a cloud
+  virtual machine, but this VM is owned by the CLF, and no information is exposed outside of that VM.
 </p>
 
-<h3>What each tab does</h3>
+<p>
+  This tool has the following overall structure:
+  <ul>
+    <li>There are "workspaces" that contain documents describing climate plans.  These are typically
+      ordered by state.  So one workspace for Massachusetts, one for Rhode Island, etc.
+    </li>
+    <li>There are "rubrics" which are lists of critical questions about, or requirements for, these action 
+      plans as developed by subject matter experts at the Conservation Law Foundation.
+    </li>
+    <li>
+      There is a "Query" functionality which allows for both "chat" functionality, and rubric analysis.
+    </li>
+    <li>
+      The tool itself is broken into separate "tabs", accessible via the "hamburger" (3 horizontal line) menu 
+      icon in the upper right corner of the page.
+    </li>
+  </ul>
+</p>
+
+<h3>The What each tab does in more detail</h3>
 
 <p>
-  The menu in the top right (&#9776;) switches between these:
+  The menu in the top right (&#9776;) switches between the various tabs:
 </p>
 
 <ol>
   <li>
+    <strong>Introduction:</strong>  You are reading it.
+  </li>
+
+  <li>
     <strong>Document Management.</strong> Work happens inside a named
-    "area" — type an existing area's name to open it (for example, the
-    area holding the ~900-initiative policy database), or type a new
+    "area" or "workspace" — type an existing area's name to open it (for example, "ri-plans" to access the 
+    workspace for Rhode Island), or type a new
     name to start one and import your own PDF, Word, or text documents
-    into it. Every document is automatically split into smaller,
-    searchable blocks on import.
+    into it. (Not all users are allowed to upload new documents.  Contact the administrator if 
+    there is an issue.)  In addition to loading or removing documents, this tab lets you
+    select which documents in a given area you want to include in the analysis, and it also 
+    lets you see the small "blocks" or "chunks" into which each document has been broken in order to be 
+    used by this tool.
   </li>
   <li>
-    <strong>Rubric Control.</strong> This is where the Conservation Law
+    <strong>Rubric Management.</strong> This is where the Conservation Law
     Foundation's critical questions live, organized into named topics
     (for example, one topic per policy area). Each topic is a list of
-    attributes — a question or expectation, paired with what an ideal
-    answer looks like. Browsing here shows you what each topic actually
+    attributes — a question or expectation for what CLF experts expect should be included
+    in a well written document. Browsing here shows you what each topic actually
     checks for; you'd only add or edit a topic yourself if you have a
-    new set of questions to apply.
+    new set of questions to apply.  It is possible to edit these rubric items, but again, not all users
+    are permitted to make changes.  Contact the administrator if there are issues.<p>
+    An example might be helpful here.  There are various rubrics with names like "Inland Flooding" or "High Wind". 
+    If we look at the Inland Flooding rubric we can see that there are dozens of "ideal proposal" statements 
+    as part of that.  An example of one of these might be "Which specific neighborhoods or census tracts are 
+    most vulnerable to INLAND OR STORMWATER FLOODING?"  The tool is built to look at the provided documents
+    and evaluate them based on these questions/requirements.  The tool will attempt to find the most relevant
+    material (with quotes) and score the document in terms of how well it has addressed each one.
   </li>
   <li>
-    <strong>Query and Response.</strong> The chatbot itself. Pick the
-    same area you opened in Document Management, then either type a
-    question in plain language, or pick a topic from the "Compare
-    against an ideal proposal" dropdown to have every document in the
-    area evaluated against that topic's questions, one attribute at a
-    time. Either way, the answer links back to the exact block(s) of
-    text it was drawn from — click a citation to see it in context.
+    <strong>Query and Response.</strong> This is where the material is sent to the LLM itself. 
+    There are two basic usage modes in this tab.  You start by identifying which workspace you 
+    want to analyze (so, for example, "ri-plans") and then you can do one of two things.
+    <ol>
+      <li>
+        <strong>Chat:</strong> Use the tool like a standard "chatbot".  You can ask the LLM to answer some question that you might have
+        about the document(s) you have identified.
+      </li>
+      <li>
+        <strong>Analyze:</strong> Perform a rubric analysis by selecting one of the rubrics and one of the workspaces.
+        This will start a complete analysis of the document(s) against the rubric, and (depending on the size) may 
+        take an hour or more to complete.  This analysis is done one question/requirement at a time, and a report 
+        is produced with quotes that are clickable and allow you to see the exact block(s) of text from which 
+        the relevant quote(s) were drawn.
+      </li>
+    </ol>
+  </li>
+  <li>
+    <strong>Reservations: </strong> Unlike most "web applications", this tool (even though it LOOKS like a standard
+    web application) only supports one user at a time.  The reason for this is that the tool itself is hardware
+    intensive (the LLM requires a lot of resources) so we cannot have more than one request being supported at time.  
+    So, if a user starts a rubric analysis, the web page will "lock" so that a second user cannot also start an analysis.
+    But the site will still allow other users to access the page.  The Reservation page is intended to allow other
+    users to form a queue so that when the current query/analysis is complete they can be alerted and allowed to 
+    access the tool in order.
   </li>
   <li>
     <strong>Logs.</strong> A record of past questions and actions, in
-    case you need to revisit what was asked, or by whom.
+    case you need to revisit what was asked, or by whom.  Not all users may have access.
   </li>
 </ol>
 
@@ -76,23 +131,41 @@
 <ol>
   <li>
     Open <strong>Document Management</strong> and enter the name of
-    the area you want to work in.
+    the area you want to work in.  In standard practice this area (workspace) would already
+    exist.
   </li>
   <li>
-    If it's a new area, import the documents you want to ask questions
+    If it's a new area/worspace, import the documents you want to ask questions
     about. If you're using the existing policy database, you can skip
-    straight to the next step.
+    straight to the next step.  Again, new users will likely be using existing workspaces.
+  </li>
+  <li>
+    if you plan to do a rubric analysis, if you you want to adjust the rubric in any way (not
+    necessary, typically) switch to the <strong>Rubric Management</strong> tab and make any necessary adjustments.
   </li>
   <li>
     Switch to <strong>Query and Response</strong>, confirm the same
-    area is still selected, and either ask a question or pick a rubric
+    area/workspace is still selected, and either ask a question or pick a rubric
     topic to run a full comparison.
+    <br/>
+    By the way, it is possible to use both fields at the same time; that is, you can run a rubric
+    analysis while also having a question in the <strong>Question</strong> field.  This is not 
+    a common use case, but, for example, if the <strong>Question</strong> field were to say "Provide all
+    responses in Spanish", the rubric analysis results <i>should</i> then be presented in Spanish.  Again,
+    not a common use case, but feel free to experiment.
   </li>
   <li>
     Read the answer and check its citations. For a longer comparison
     run across many attributes, consider turning on the email
     notification under Advanced settings so you don't have to keep the
     tab open and watch it finish.
+  </li>
+  <li>
+    If, when you log into the web page for this tool, you see that the tool is in active use, switch to 
+    the <strong>Reservations</strong> page to enter the queue.  There you will put in an email address at which
+    you want to be contacted when the tool is available.  Once it becomes available and you are contacted, you have 
+    a limited amount of time (about 5 minutes) to start your analysis before the next person in the queue will be
+    notified.
   </li>
 </ol>
 
