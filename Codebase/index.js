@@ -40,6 +40,8 @@ const { isValidLogFileName, listLogFiles, summarizeLogFile, getLogEntry, getLogE
 const { basicAuth, resolveRole } = require('./src/basicAuth');
 const { sendRubricCompletionEmail } = require('./src/emailNotify');
 const appLock = require('./src/appLock');
+const reservationQueue = require('./src/reservationQueue');
+const { isValidEmailAddress } = require('./public/validation.js');
 
 // "Compare across documents" chunk-count advisory guidance (the "20
 // total is a good target, 5 per document is the floor" suggestion
@@ -122,13 +124,46 @@ app.get('/auth/me', (req, res) => {
  * running," which is the whole point.
  */
 function lockGate(req, res, next) {
-  const result = appLock.tryAcquire(req.authUser || 'unknown');
+  // Reservation check, BEFORE the real lock is even consulted — see
+  // src/reservationQueue.js's own top-of-file comment for the whole
+  // feature. While someone else is the currently-invited person (their
+  // 5-minute window to start a run), everyone except that exact
+  // authenticated user is turned away the same way an active lock
+  // already turns everyone away — this is what actually enforces the
+  // reservation; the email's claim link is convenience/audit only (see
+  // reservationQueue.js's claim() doc comment). An unauthenticated
+  // caller ('unknown') can never match a real username here, so this
+  // can never block anyone in a deployment with no Basic Auth
+  // configured at all — reservations require being logged in to make
+  // in the first place (see POST /reservations/join below), so
+  // `invited` is simply never set in that deployment.
+  const invited = reservationQueue.getPublicStatus();
+  const authUser = req.authUser || 'unknown';
+  if (invited.invitedUsername && invited.invitedUsername !== authUser) {
+    return res.status(409).json({
+      error: `Reserved for ${invited.invitedUsername} for the next few minutes — try again shortly, or join the Reservations queue.`,
+      reservedFor: invited.invitedUsername,
+      reservedUntil: invited.invitedExpiresAt,
+    });
+  }
+
+  const result = appLock.tryAcquire(authUser);
   if (!result.ok) {
     return res.status(409).json({
       error: `Locked by ${result.status.user} — try again once their query or change finishes.`,
       lockedBy: result.status.user,
       since: result.status.since,
     });
+  }
+
+  // This acquisition just fulfilled an outstanding reservation for
+  // exactly this user — see fulfil()'s own doc comment in
+  // src/reservationQueue.js for why that's a plain clear, not a
+  // trigger to immediately invite whoever's next (the next person
+  // waits for THIS run to finish and the real lock to free again, same
+  // as anyone else).
+  if (invited.invitedUsername === authUser) {
+    reservationQueue.fulfil(authUser);
   }
 
   // Exposed so a route handler can optionally call
@@ -177,6 +212,16 @@ function lockGate(req, res, next) {
  * any intermediary (proxy, load balancer) that might otherwise time out
  * a long-idle connection — purely a transport-level nicety; EventSource
  * would reconnect and recover anyway if one ever got dropped.
+ *
+ * Pushes a MERGED snapshot — appLock's own status plus, under
+ * `reservations`, whatever src/reservationQueue.js's getPublicStatus()
+ * returns (queue usernames, who's currently invited, when their window
+ * expires) — rather than two separate event streams. Both
+ * appLock.subscribe() and reservationQueue.subscribe() are wired to
+ * the SAME pushCombined() below, each re-reading both sources fresh
+ * rather than trying to merge whichever single status object its own
+ * callback happened to receive — simpler, and correct regardless of
+ * which side actually changed.
  */
 app.get('/lock-status/stream', (req, res) => {
   res.writeHead(200, {
@@ -187,10 +232,12 @@ app.get('/lock-status/stream', (req, res) => {
   });
   res.flushHeaders();
 
-  const send = (status) => {
-    res.write(`data: ${JSON.stringify(status)}\n\n`);
+  const pushCombined = () => {
+    const combined = { ...appLock.getStatus(), reservations: reservationQueue.getPublicStatus() };
+    res.write(`data: ${JSON.stringify(combined)}\n\n`);
   };
-  const unsubscribe = appLock.subscribe(send);
+  const unsubscribeLock = appLock.subscribe(pushCombined);
+  const unsubscribeReservations = reservationQueue.subscribe(pushCombined);
 
   const heartbeat = setInterval(() => {
     res.write(': heartbeat\n\n');
@@ -198,7 +245,8 @@ app.get('/lock-status/stream', (req, res) => {
 
   req.on('close', () => {
     clearInterval(heartbeat);
-    unsubscribe();
+    unsubscribeLock();
+    unsubscribeReservations();
   });
 });
 
@@ -225,13 +273,80 @@ app.post('/lock-status/force-unlock', (req, res) => {
   }
 
   const result = appLock.forceUnlock();
+  // Also clears (and, if anyone's waiting, immediately advances past)
+  // any reservation invitation — a stuck "waiting for bob" is exactly
+  // as much "nothing really running" as a stuck ordinary lock, and an
+  // admin clearing one should clear the other without a second,
+  // separate control. See forceAdvance()'s own doc comment in
+  // src/reservationQueue.js.
+  reservationQueue.forceAdvance();
   logAction({
     req,
     type: 'forceUnlock',
     success: true,
     details: { wasLocked: result.wasLocked, previousUser: result.previousUser },
   });
-  res.json(appLock.getStatus());
+  res.json({ ...appLock.getStatus(), reservations: reservationQueue.getPublicStatus() });
+});
+
+/**
+ * POST /reservations/join
+ * POST /reservations/leave
+ * POST /reservations/claim
+ *
+ * The HTTP surface for src/reservationQueue.js — see that file's own
+ * top-of-file comment for the whole feature. All three require Basic
+ * Auth to actually be configured AND the caller to be authenticated:
+ * "who is this" is the entire basis for the feature (see
+ * reservationQueue.js's own identity discussion), so there's no
+ * "unknown" fallback here the way lockGate() has one for the ordinary
+ * lock — an unauthenticated request (or a deployment with no Basic
+ * Auth configured at all, where req.authUser is never set) simply
+ * can't use any of these.
+ */
+app.post('/reservations/join', (req, res) => {
+  if (!req.authUser) {
+    return res.status(401).json({ error: 'Reservations require being logged in.' });
+  }
+  const email = (req.body && req.body.email || '').trim();
+  if (!isValidEmailAddress(email)) {
+    return res.status(400).json({ error: `"${email}" doesn't look like a valid email address.` });
+  }
+
+  const result = reservationQueue.join(req.authUser, email);
+  logAction({ req, type: 'reservationJoin', success: result.ok, ...(result.ok ? {} : { error: result.reason }) });
+  if (!result.ok) {
+    const message = result.reason === 'already-invited'
+      ? 'It\'s already your turn — check the lock banner.'
+      : 'You\'re already on the reservation list.';
+    return res.status(409).json({ error: message });
+  }
+  res.json({ ...appLock.getStatus(), reservations: reservationQueue.getPublicStatus() });
+});
+
+app.post('/reservations/leave', (req, res) => {
+  if (!req.authUser) {
+    return res.status(401).json({ error: 'Reservations require being logged in.' });
+  }
+  const result = reservationQueue.leave(req.authUser);
+  logAction({ req, type: 'reservationLeave', success: result.ok, ...(result.ok ? {} : { error: result.reason }) });
+  if (!result.ok) {
+    return res.status(409).json({ error: 'You\'re not currently on the reservation list.' });
+  }
+  res.json({ ...appLock.getStatus(), reservations: reservationQueue.getPublicStatus() });
+});
+
+app.post('/reservations/claim', (req, res) => {
+  if (!req.authUser) {
+    return res.status(401).json({ error: 'Reservations require being logged in.' });
+  }
+  const token = (req.body && req.body.token || '').trim();
+  const result = reservationQueue.claim(req.authUser, token);
+  // Purely an audit marker either way — see claim()'s own doc comment
+  // in src/reservationQueue.js for why this never changes whether the
+  // caller can actually start a run; that's lockGate()'s job alone.
+  logAction({ req, type: 'reservationClaim', success: result.ok, ...(result.ok ? {} : { error: result.reason }) });
+  res.json(result);
 });
 
 /**

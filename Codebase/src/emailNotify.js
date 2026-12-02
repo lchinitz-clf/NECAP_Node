@@ -292,4 +292,95 @@ async function sendRubricCompletionEmail({ req, workspaceId, topicLabel, notifyE
   }
 }
 
-module.exports = { sendRubricCompletionEmail, isConfigured };
+/**
+ * Sends the "it's your turn" reservation-queue notification — the
+ * email side of src/reservationQueue.js, which calls this every time
+ * someone reaches the front of the line. Deliberately simpler than
+ * sendRubricCompletionEmail() above: plain text, no attachment, and no
+ * batches/settings to describe — just enough to tell someone their
+ * window is open and for how long.
+ *
+ * Unlike sendRubricCompletionEmail() (fire-and-forget on purpose,
+ * since it must never hold up the browser response it's reporting on
+ * — see that function's own doc comment), this one is awaited by its
+ * caller: reservationQueue.js genuinely needs to know whether the
+ * person was actually reachable, so it can fall through to the next
+ * person in line rather than starting a countdown nobody will ever
+ * see. That's why this returns `{ok: boolean}` instead of plain
+ * `undefined` — still never throws, for the same reason nothing else
+ * in this module does, but the caller can't treat "didn't throw" as
+ * "definitely sent" the way a fire-and-forget caller could.
+ *
+ * The notification email's link is optional: it only appears when
+ * APP_PUBLIC_URL (e.g. "http://my-azure-vm:3500") is set in .env, same
+ * optional-env-var convention as GMAIL_USER/GMAIL_APP_PASSWORD above —
+ * this server has no reliable way to guess its own externally-reachable
+ * address otherwise (a hostname behind WSL, a cloud VM's real public
+ * name, a reverse proxy's own URL are all things only the person
+ * deploying this actually knows), and guessing wrong would be worse
+ * than just not including a link. Clicking it is convenience/audit
+ * only anyway (see reservationQueue.js's claim() doc comment) — not
+ * having a link just means the recipient opens the app directly
+ * instead, which still works, since the real gate is being logged in
+ * as the right person, not this link.
+ *
+ * @param {object} params
+ * @param {string} params.username - whose turn this is (for the email
+ *   body's greeting only — never shown to anyone else).
+ * @param {string} params.to - the recipient address they supplied when
+ *   joining the queue.
+ * @param {string} params.token - this invitation's single-use claim
+ *   token (see reservationQueue.js) — embedded in the link when one is
+ *   built, otherwise unused.
+ * @param {number} params.expiresInMinutes - how long they have, for
+ *   the email body's wording.
+ * @returns {Promise<{ok: boolean}>}
+ */
+async function sendReservationReadyEmail({ username, to, token, expiresInMinutes }) {
+  if (!isConfigured) {
+    if (!warnedNotConfigured) {
+      console.warn(
+        '[emailNotify] A reservation-queue turn came up, but GMAIL_USER and/or ' +
+        'GMAIL_APP_PASSWORD aren\'t set in .env — no email sent. See the "Email ' +
+        'notifications" section of README.md.'
+      );
+      warnedNotConfigured = true;
+    }
+    return { ok: false };
+  }
+
+  if (!isValidEmailAddress(to)) {
+    console.warn(`[emailNotify] Reservation turn for "${username}" has no valid recipient address ("${to || ''}") — no email sent.`);
+    return { ok: false };
+  }
+
+  const appName = getAppName();
+  const claimUrl = process.env.APP_PUBLIC_URL
+    ? `${process.env.APP_PUBLIC_URL.replace(/\/+$/, '')}/?claim=${encodeURIComponent(token)}`
+    : null;
+
+  const subject = `Your turn is ready — ${appName}`;
+  const text =
+    `${appName} is free, and you're next in line — you have about ${expiresInMinutes} minutes ` +
+    `to start your run before your reservation passes to the next person waiting.\n\n` +
+    (claimUrl
+      ? `Open ${appName}: ${claimUrl}\n\n`
+      : `Open ${appName} and go to the Reservations tab, or start your run directly.\n\n`) +
+    `If you no longer need this turn, just let it pass (or cancel from the Reservations tab) ` +
+    `and it'll move on to whoever's next.`;
+
+  try {
+    await getTransporter().sendMail({
+      from: `"${NOTIFY_EMAIL_FROM_NAME}" <${GMAIL_USER}>`,
+      to,
+      subject,
+      text,
+    });
+    return { ok: true };
+  } catch (err) {
+    console.error('[emailNotify] failed to send reservation-ready email:', err);
+    return { ok: false };
+  }
+}
+
+module.exports = { sendRubricCompletionEmail, sendReservationReadyEmail, isConfigured };

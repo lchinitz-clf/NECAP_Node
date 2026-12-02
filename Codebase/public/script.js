@@ -1883,14 +1883,15 @@ let answerToggle;
 // public/bestPracticesTab.js's doc comment for why that's kept
 // separate, and index.html's <body onload> for how it gets
 // initialized without this file ever calling into it.
-const TAB_IDS = ['intro', 'documents', 'rubric', 'query', 'bestPractices', 'logs'];
+const TAB_IDS = ['intro', 'documents', 'rubric', 'query', 'bestPractices', 'logs', 'reservations'];
 const TAB_LABELS = {
   intro: 'Introduction',
   documents: 'Document Management',
-  rubric: 'Rubric Control',
+  rubric: 'Rubric Management',
   query: 'Query and Response',
   bestPractices: 'Best Practices Comparison',
   logs: 'Logs',
+  reservations: 'Reservations',
 };
 // Which tab was open persists across a reload, same
 // localStorage-per-browser convention initSectionToggle() above uses
@@ -1922,32 +1923,32 @@ function setActiveTab(tabId) {
 
   // The Document storage area card only matters for Documents and
   // Query — both work within one storage area at a time. Rubric
-  // topics (idealProposals.json) and the Logs tab are both global,
-  // not scoped to any one storage area (none of the /ideal-proposals
-  // routes in index.js take a workspaceId, same as /logs), so the
-  // card would just be irrelevant filler on either of those tabs; the
-  // Introduction tab is excluded for the same reason — it isn't
-  // scoped to anything, it's just background reading (see
-  // #introContent/loadIntroContent() below). Its slot at the top of
-  // the page is reused for the log entry detail card while on Logs
+  // topics (idealProposals.json), the Logs tab, and Reservations are
+  // all global, not scoped to any one storage area (none of the
+  // /ideal-proposals, /logs, or /reservations routes in index.js take
+  // a workspaceId), so the card would just be irrelevant filler on any
+  // of those tabs; the Introduction tab is excluded for the same
+  // reason — it isn't scoped to anything, it's just background reading
+  // (see #introContent/loadIntroContent() below). Its slot at the top
+  // of the page is reused for the log entry detail card while on Logs
   // specifically (see logEntryDetailWrap below), since that card
   // wants the same prominent, no-scrolling-needed position given how
-  // long the entry list further down #tabPanel-logs can get; Rubric
-  // and Introduction just leave that slot empty.
+  // long the entry list further down #tabPanel-logs can get; Rubric,
+  // Introduction, and Reservations just leave that slot empty.
   // Guarded with `if` since setActiveTab() runs once during
   // initTabs(), before every element below it in init() has
   // necessarily been assigned yet in every possible init ordering.
-  const workspaceScopedTab = tabId !== 'logs' && tabId !== 'rubric' && tabId !== 'intro';
+  const workspaceScopedTab = tabId !== 'logs' && tabId !== 'rubric' && tabId !== 'intro' && tabId !== 'reservations';
   if (workspaceCard) workspaceCard.style.display = workspaceScopedTab ? '' : 'none';
   if (logEntryDetailWrap) logEntryDetailWrap.style.display = tabId === 'logs' ? '' : 'none';
 
   // The two "Everything below works within a single storage area..." /
   // "For more detail about any item..." lines in the header describe
   // how the OTHER tabs work — neither a storage area nor an
-  // information-icon tip exists on the Introduction tab, so showing
-  // them there is just confusing. See index.html's own comment on
-  // #appHeaderHints.
-  if (appHeaderHints) appHeaderHints.style.display = tabId === 'intro' ? 'none' : '';
+  // information-icon tip exists on the Introduction or Reservations
+  // tabs, so showing them there is just confusing. See index.html's
+  // own comment on #appHeaderHints.
+  if (appHeaderHints) appHeaderHints.style.display = (tabId === 'intro' || tabId === 'reservations') ? 'none' : '';
 
   try {
     localStorage.setItem(TAB_STORAGE_KEY, tabId);
@@ -2011,6 +2012,16 @@ function initTabs() {
 // never hides more of the page than it showed before this feature
 // existed.
 let currentRole = 'admin';
+
+// The authenticated username GET /auth/me reports, or null when
+// nobody's logged in (no Basic Auth configured at all, or — in theory
+// — a broken/missing fetch; same fail-safe default as currentRole
+// above). Used only to show/hide the Reservations tab (see initRole()
+// below) and to let renderReservationsPanel() recognize "this is me"
+// in the queue/invited-user lists the server already sends — never
+// used as a security boundary client-side, same caveat as every other
+// role-based UI decision in this file.
+let currentAuthUser = null;
 
 /**
  * Adds/removes "role-readonly"/"role-queryonly" on <body> — see the
@@ -2102,6 +2113,9 @@ async function initRole() {
   try {
     const res = await fetch('/auth/me');
     const data = await res.json();
+    currentAuthUser = data.user || null;
+    const reservationsTabMenuItem = document.getElementById('reservationsTabMenuItem');
+    if (reservationsTabMenuItem) reservationsTabMenuItem.style.display = currentAuthUser ? '' : 'none';
     applyRolePermissions(['admin', 'readonly', 'queryonly'].includes(data.role) ? data.role : 'admin');
   } catch (err) {
     // Network hiccup, or an older server without this route yet —
@@ -2258,6 +2272,21 @@ let lockBannerTimerHandle = null;
  * deliberately the same gate script.js's renderAttributeResults() uses
  * for its own showBatchRows — a plain, single-question run (totalBatches
  * 1) isn't worth announcing as "attribute 1 of 1" here either.
+ *
+ * Also appends an "estimated time to completion" for any multi-batch
+ * run (detail.totalBatches > 1), as soon as it's locked at all —
+ * "calculating" until the first batch actually finishes
+ * (detail.batchIndex >= 1 — see index.js's own comment on
+ * appLock.updateDetail()'s call site for why batchIndex counts
+ * COMPLETED batches, not the one currently in flight), then a real
+ * number from a plain linear projection: elapsed-so-far divided by
+ * batches done, times batches left. The real number is deliberately
+ * not shown before the first batch completes — a projection from zero
+ * data points is worse than no projection at all, and even the first
+ * one is noisy (it can include one-time model-load latency a later
+ * batch won't repeat), so this
+ * stays a rough estimate by construction rather than pretending to
+ * more precision than one or two data points can actually support.
  */
 function buildLockBannerText() {
   let text = `Locked by ${appLockStatus.user}`;
@@ -2266,7 +2295,16 @@ function buildLockBannerText() {
     text += ` — attribute ${detail.batchIndex + 1} of ${detail.totalBatches}`;
   }
   if (appLockStatus.since) {
-    text += ` (${formatElapsedMs(Date.now() - appLockStatus.since)} elapsed)`;
+    const elapsedMs = Date.now() - appLockStatus.since;
+    text += ` (${formatElapsedMs(elapsedMs)} elapsed)`;
+    if (detail && detail.totalBatches > 1) {
+      if (detail.batchIndex >= 1) {
+        const remainingMs = (elapsedMs / detail.batchIndex) * (detail.totalBatches - detail.batchIndex);
+        text += ` — estimated time to completion: ${formatElapsedMs(remainingMs)}`;
+      } else {
+        text += ` — estimated time to completion: calculating`;
+      }
+    }
   }
   return text;
 }
@@ -2315,6 +2353,8 @@ function initLockStatus() {
 
   onLockStatusChange(renderLockBanner);
   onLockStatusChange(refreshAllLockAwareControls);
+  onLockStatusChange(renderReservationsPanel);
+  initReservationsPanel();
 
   forceUnlockBtn.addEventListener('click', async () => {
     forceUnlockBtn.disabled = true;
@@ -2349,6 +2389,144 @@ function initLockStatus() {
   lockStream.onerror = (err) => {
     console.warn('Lock-status stream error (it will retry automatically):', err);
   };
+}
+
+let reservationStatusEl, reservationErrorEl, reservationEmailInput, reservationJoinBtn,
+  reservationJoinForm, reservationLeaveRow, reservationLeaveBtn, reservationQueueListEl;
+
+// Ticks the "X left" countdown once a second while someone is actively
+// invited — same reasoning as lockBannerTimerHandle elsewhere in this
+// file: the SSE push that re-renders this panel only fires on an
+// actual state change (join/leave/invite/expire), which can easily be
+// minutes apart, so without this the countdown would just sit frozen
+// between those pushes instead of visibly counting down.
+let reservationsTimerHandle = null;
+
+/**
+ * Wires up the Reservations tab's two buttons and, once, checks the
+ * page's own URL for a reservation email's `?claim=<token>` link (see
+ * src/emailNotify.js's sendReservationReadyEmail() for where that link
+ * comes from) — if present, silently POSTs it to /reservations/claim
+ * and strips it from the URL (history.replaceState) so a later refresh
+ * of the same page can't re-claim it. Called once from
+ * initLockStatus(), which already runs from init()'s "Initial data
+ * loads" section.
+ */
+function initReservationsPanel() {
+  reservationStatusEl = document.getElementById('reservationStatus');
+  reservationErrorEl = document.getElementById('reservationError');
+  reservationEmailInput = document.getElementById('reservationEmail');
+  reservationJoinBtn = document.getElementById('reservationJoinBtn');
+  reservationJoinForm = document.getElementById('reservationJoinForm');
+  reservationLeaveRow = document.getElementById('reservationLeaveRow');
+  reservationLeaveBtn = document.getElementById('reservationLeaveBtn');
+  reservationQueueListEl = document.getElementById('reservationQueueList');
+
+  reservationJoinBtn.addEventListener('click', async () => {
+    reservationErrorEl.style.display = 'none';
+    reservationJoinBtn.disabled = true;
+    try {
+      const res = await fetch('/reservations/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: reservationEmailInput.value.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`);
+      // Same reasoning as the Force unlock handler above: the SSE push
+      // this join triggers is the one source of truth every open tab
+      // (including this one) re-renders from, so there's nothing to
+      // apply directly here.
+    } catch (err) {
+      reservationErrorEl.textContent = err.message;
+      reservationErrorEl.style.display = 'block';
+    } finally {
+      reservationJoinBtn.disabled = false;
+    }
+  });
+
+  reservationLeaveBtn.addEventListener('click', async () => {
+    reservationErrorEl.style.display = 'none';
+    reservationLeaveBtn.disabled = true;
+    try {
+      const res = await fetch('/reservations/leave', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`);
+    } catch (err) {
+      reservationErrorEl.textContent = err.message;
+      reservationErrorEl.style.display = 'block';
+    } finally {
+      reservationLeaveBtn.disabled = false;
+    }
+  });
+
+  // The claim link is convenience/audit only (see claim()'s own doc
+  // comment in src/reservationQueue.js) — this never gates whether the
+  // claiming user can actually start a run, so a failure here is
+  // logged and otherwise ignored rather than shown as an error; the
+  // person can still just go use the app normally.
+  const params = new URLSearchParams(location.search);
+  const claimToken = params.get('claim');
+  if (claimToken) {
+    params.delete('claim');
+    const newSearch = params.toString();
+    history.replaceState(null, '', location.pathname + (newSearch ? `?${newSearch}` : '') + location.hash);
+    fetch('/reservations/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: claimToken }),
+    }).catch((err) => console.warn('Could not record reservation claim:', err));
+  }
+}
+
+/**
+ * Renders #tabPanel-reservations from appLockStatus.reservations (see
+ * the combined payload GET /lock-status/stream now pushes) — called on
+ * every lock-status change the same way renderLockBanner() is, not
+ * only while that tab happens to be active, so it's never stale by the
+ * time someone switches to it.
+ */
+function renderReservationsPanel() {
+  if (!reservationStatusEl) return; // DOM not wired yet (shouldn't happen past init(), but matches this file's other defensive checks)
+
+  const reservations = appLockStatus.reservations || { queueUsernames: [], invitedUsername: null, invitedExpiresAt: null };
+  const iAmInvited = currentAuthUser && reservations.invitedUsername === currentAuthUser;
+  const myQueuePosition = currentAuthUser ? reservations.queueUsernames.indexOf(currentAuthUser) : -1;
+  const iAmQueued = myQueuePosition !== -1;
+
+  if (iAmInvited) {
+    const remaining = reservations.invitedExpiresAt ? formatElapsedMs(Math.max(0, reservations.invitedExpiresAt - Date.now())) : null;
+    reservationStatusEl.textContent = remaining
+      ? `It's your turn! You have about ${remaining} left to start your run before it passes to the next person.`
+      : `It's your turn! Start your run soon, before it passes to the next person.`;
+  } else if (reservations.invitedUsername) {
+    reservationStatusEl.textContent = `Waiting for ${reservations.invitedUsername} to start (or their window to pass)${iAmQueued ? ` — you're #${myQueuePosition + 1} in line` : ''}.`;
+  } else if (iAmQueued) {
+    reservationStatusEl.textContent = `You're #${myQueuePosition + 1} in line.`;
+  } else if (reservations.queueUsernames.length > 0) {
+    reservationStatusEl.textContent = `${reservations.queueUsernames.length} ${reservations.queueUsernames.length === 1 ? 'person is' : 'people are'} waiting.`;
+  } else {
+    reservationStatusEl.textContent = 'Nobody is waiting right now.';
+  }
+
+  reservationQueueListEl.textContent = reservations.queueUsernames.length
+    ? `Queue: ${reservations.queueUsernames.join(', ')}`
+    : '';
+
+  // The join form stays usable even while unlocked — see join()'s own
+  // doc comment in src/reservationQueue.js for why (an immediate
+  // invite rather than a pointless wait) — but is hidden once you're
+  // already queued or invited, since re-submitting it would just be
+  // refused as a duplicate.
+  reservationJoinForm.style.display = (iAmQueued || iAmInvited) ? 'none' : '';
+  reservationLeaveRow.style.display = (iAmQueued || iAmInvited) ? '' : 'none';
+
+  if (reservations.invitedUsername && !reservationsTimerHandle) {
+    reservationsTimerHandle = setInterval(renderReservationsPanel, 1000);
+  } else if (!reservations.invitedUsername && reservationsTimerHandle) {
+    clearInterval(reservationsTimerHandle);
+    reservationsTimerHandle = null;
+  }
 }
 
 // ---- Logs tab ----

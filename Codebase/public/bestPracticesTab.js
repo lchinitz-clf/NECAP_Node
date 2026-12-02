@@ -387,7 +387,7 @@
         opt.value = '';
         opt.disabled = true;
         opt.selected = true;
-        opt.textContent = '(no rubrics saved yet -- add one in Rubric Control)';
+        opt.textContent = '(no rubrics saved yet -- add one in Rubric Management)';
         rubricTopicSelect.appendChild(opt);
         return;
       }

@@ -50,10 +50,17 @@
     <div id="tabMenuList" class="tab-menu-list" role="menu">
       <button type="button" class="tab-menu-item" role="menuitem" data-tab="intro">Introduction</button>
       <button type="button" class="tab-menu-item" role="menuitem" data-tab="documents">Document Management</button>
-      <button type="button" class="tab-menu-item" role="menuitem" data-tab="rubric">Rubric Control</button>
+      <button type="button" class="tab-menu-item" role="menuitem" data-tab="rubric">Rubric Management</button>
       <button type="button" class="tab-menu-item" role="menuitem" data-tab="query">Query and Response</button>
       <button type="button" class="tab-menu-item" role="menuitem" data-tab="bestPractices">Best Practices Comparison</button>
       <button type="button" class="tab-menu-item" role="menuitem" data-tab="logs">Logs</button>
+      <!-- Hidden by script.js's initRole() unless GET /auth/me reports
+           a real logged-in user — reservations require being
+           authenticated (see src/reservationQueue.js's own identity
+           discussion), and "logged in" has no meaning at all in a
+           deployment with no Basic Auth configured, so there's nothing
+           useful this tab could offer there. -->
+      <button type="button" class="tab-menu-item" role="menuitem" data-tab="reservations" id="reservationsTabMenuItem" style="display:none;">Reservations</button>
     </div>
   </div>
  </div>
@@ -317,7 +324,7 @@
 
 <section class="card">
   <details class="section-toggle" id="rubricDetails" open>
-    <summary><h2>Rubric control</h2></summary>
+    <summary><h2>Rubric management</h2></summary>
     <div class="section-toggle-body">
       <p class="hint">
         Manage the "ideal proposal" topics used by the compare-mode
@@ -911,7 +918,7 @@
     </label>
     <label style="display:flex; align-items:center; gap:0.4rem; font-weight:400;">
       <input type="radio" name="bpCompareMode" id="bpCompareModeRubric" value="rubric" style="width:auto;" />
-      A saved rubric (Rubric Control)
+      A saved rubric (Rubric Management)
     </label>
     <p class="hint">
       Workspace documents checks each matching benchmark entry against
@@ -930,7 +937,7 @@
       <option value="" disabled selected>Loading rubrics...</option>
     </select>
     <p class="hint" id="bpRubricTopicHint">
-      From Rubric Control. Each matching benchmark entry below is
+      From Rubric Management. Each matching benchmark entry below is
       checked directly against this rubric's own attributes -- the
       whole rubric is handed to the model every time, not retrieved
       piece by piece the way workspace documents are.
@@ -991,7 +998,7 @@
         How many benchmark entries to ask the model about in a single
         call. A hazard can match a lot of entries (some hazards match
         well over a hundred), so this defaults to 1 -- one entry per
-        call, same default Rubric Control uses, and for the same
+        call, same default Rubric Management uses, and for the same
         reason: it's the most reliable to parse. Raising it trades
         reliability for fewer, larger calls; leave it blank for "all
         matching entries in one call," which is not recommended once
@@ -1192,6 +1199,46 @@
 </section>
 
 </div><!-- /tabPanel-logs -->
+
+<!-- Rudimentary reservation queue -- see src/reservationQueue.js's own
+     top-of-file comment for the whole feature. Only reachable when
+     logged in (the menu item itself is hidden otherwise -- see
+     initRole() in script.js), since "who is this" is the entire basis
+     for a reservation. renderReservationsPanel() in script.js owns
+     everything inside this div, driven by the same combined
+     lock-status SSE payload the lock banner itself already uses (see
+     onLockStatusChange()). -->
+<div id="tabPanel-reservations" class="tab-panel">
+
+<section class="card">
+  <h2>Reservations</h2>
+  <p class="hint">
+    This app only lets one person run a query or rubric at a time (see
+    the lock banner at the top of every tab). If it's busy, put
+    yourself on this list and you'll get an email when it's your turn
+    — you'll then have a few minutes to start your own run before it
+    passes to the next person waiting.
+  </p>
+
+  <div id="reservationStatus" class="status"></div>
+  <div class="error" id="reservationError"></div>
+
+  <div id="reservationJoinForm">
+    <label for="reservationEmail">Email address</label>
+    <input type="text" id="reservationEmail" placeholder="you@example.com" autocomplete="email" />
+    <div class="button-row">
+      <button type="button" id="reservationJoinBtn" class="btn-secondary">Join the queue</button>
+    </div>
+  </div>
+
+  <div class="button-row" id="reservationLeaveRow" style="display:none;">
+    <button type="button" id="reservationLeaveBtn" class="btn-secondary">Leave the queue</button>
+  </div>
+
+  <p class="hint" id="reservationQueueList"></p>
+</section>
+
+</div><!-- /tabPanel-reservations -->
 
 <div class="modal-backdrop" id="chunkModalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="chunkModalTitle">
