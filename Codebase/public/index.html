@@ -1240,6 +1240,157 @@
 
 </div><!-- /tabPanel-reservations -->
 
+<!-- Bare-bones, server-hosted chat widget -- see src/chatStore.js's
+     own top-of-file comment for the whole feature. Deliberately
+     placed OUTSIDE every tab-panel div above (unlike the workspace
+     card / header hints, which setActiveTab() in script.js hides on
+     some tabs), and outside any role-based hiding, so it's visible no
+     matter which tab is active or which role is logged in -- the
+     whole point is that whoever's connected can coordinate regardless
+     of what they're doing or who they are. Styled with its own
+     self-contained <style> block rather than an addition to
+     style.css, since this feature doesn't share any visual language
+     with the rest of the app and doesn't need to -- see that block's
+     own comment.
+
+     No close button anywhere here, intentionally: only "minimize" to
+     the small #chatWidgetBar pill, so a message can never be made to
+     simply disappear the way closing a window would let it. See
+     initChatWidget()/renderChatUnreadBadge()/handleIncomingChatMessage()
+     in script.js for all of this widget's behavior -- SSE connection
+     (GET /chat/stream), sending (POST /chat/send), the unread badge,
+     and the browser-tab-title flash used as the "make sure people
+     actually notice" cue when the tab itself isn't focused. -->
+<style>
+  /* Intentionally self-contained -- not added to style.css, since
+     nothing else on the page shares these class names or needs to
+     match them. Safe to move/restyle later if ever wanted. */
+  .chat-widget {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 900;
+    font-family: inherit;
+  }
+  .chat-widget-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #2c3e50;
+    color: #fff;
+    padding: 0.6rem 1rem;
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.9rem;
+  }
+  .chat-widget-bar:hover {
+    background: #34495e;
+  }
+  .chat-widget-unread-badge {
+    background: #e74c3c;
+    color: #fff;
+    border-radius: 999px;
+    min-width: 1.4em;
+    height: 1.4em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0 0.3em;
+  }
+  .chat-widget-panel {
+    width: 300px;
+    max-width: calc(100vw - 2rem);
+    height: 380px;
+    max-height: calc(100vh - 2rem);
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chat-widget-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.75rem;
+    background: #2c3e50;
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .chat-widget-minimize-btn {
+    background: none;
+    border: none;
+    color: #fff;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0.1rem 0.4rem;
+  }
+  .chat-widget-minimize-btn:hover {
+    background: rgba(255,255,255,0.15);
+    border-radius: 4px;
+  }
+  .chat-widget-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+  }
+  .chat-widget-message {
+    margin-bottom: 0.6rem;
+  }
+  .chat-widget-message-meta {
+    font-size: 0.75rem;
+    color: #666;
+    margin-bottom: 0.1rem;
+  }
+  .chat-widget-message-body {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .chat-widget-form {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem;
+    border-top: 1px solid #eee;
+  }
+  .chat-widget-form input {
+    flex: 1;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 0.85rem;
+  }
+  .chat-widget-form button {
+    padding: 0.4rem 0.8rem;
+    font-size: 0.85rem;
+  }
+</style>
+<div id="chatWidget" class="chat-widget">
+  <div id="chatWidgetBar" class="chat-widget-bar" role="button" tabindex="0" aria-label="Open chat">
+    <span class="chat-widget-bar-label">Chat</span>
+    <span id="chatWidgetUnreadBadge" class="chat-widget-unread-badge" style="display:none;">0</span>
+  </div>
+  <div id="chatWidgetPanel" class="chat-widget-panel" style="display:none;">
+    <div class="chat-widget-header">
+      <span>Chat</span>
+      <button type="button" id="chatWidgetMinimizeBtn" class="chat-widget-minimize-btn" aria-label="Minimize chat">&#8211;</button>
+    </div>
+    <div id="chatWidgetMessages" class="chat-widget-messages"></div>
+    <form id="chatWidgetForm" class="chat-widget-form">
+      <input type="text" id="chatWidgetInput" placeholder="Message everyone connected…" autocomplete="off" maxlength="2000" />
+      <button type="submit" id="chatWidgetSendBtn">Send</button>
+    </form>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="chunkModalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="chunkModalTitle">
     <div class="modal-header">

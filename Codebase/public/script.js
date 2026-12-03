@@ -2529,6 +2529,262 @@ function renderReservationsPanel() {
   }
 }
 
+// ---- Bare-bones chat widget (see src/chatStore.js's own top-of-file
+// comment for the whole feature) ----
+//
+// Entirely independent of appLockStatus/onLockStatusChange() above --
+// this has its own SSE connection (GET /chat/stream) and its own tiny
+// bit of state, rather than being folded into the lock-status payload
+// the way the reservation panel is. Anyone connected can read or post
+// here regardless of role, login state, or what the whole-app lock is
+// doing -- see index.html's own comment on #chatWidget for why it's
+// rendered outside every tab-panel div (always visible, on every tab)
+// and src/chatStore.js's postMessage() for why no login is required.
+//
+// Can be minimized down to a small bar, but never fully closed -- see
+// index.html's comment on #chatWidget for why there's no close button
+// anywhere in this panel: the point of this feature is that a message
+// posted here is guaranteed to at least be SEEN by everyone connected,
+// which a dismissible window can't promise. "Minimized" is this
+// widget's only non-visible state.
+
+let chatWidgetBarEl, chatWidgetPanelEl, chatWidgetMessagesEl, chatWidgetFormEl, chatWidgetInputEl, chatWidgetUnreadBadgeEl;
+// Starts minimized -- per the feature's own "don't eat screen space"
+// concern, it shouldn't default to taking up a corner of every page
+// until there's actually something to look at. See
+// handleIncomingChatMessage() below for the "but auto-open on a new
+// message" half of that same tradeoff.
+let chatMinimized = true;
+let chatUnreadCount = 0;
+let chatTitleFlashHandle = null;
+// Whether the message list should auto-scroll to the bottom as new
+// messages arrive -- true unless the reader has scrolled up to reread
+// something earlier, in which case a new message shouldn't yank their
+// scroll position back down. Re-derived on every scroll of the list
+// itself; see the 'scroll' listener in initChatWidget() below.
+let chatAutoScroll = true;
+
+/**
+ * Appends one message to #chatWidgetMessages. Plain textContent
+ * throughout, never innerHTML -- these are arbitrary, user-typed
+ * strings from anyone connected, so this is the one place in this
+ * whole feature that actually matters for safety; see
+ * src/chatStore.js's own "plain text only" design note for the
+ * server-side half of that same guarantee.
+ */
+function appendChatMessage(message) {
+  const row = document.createElement('div');
+  row.className = 'chat-widget-message';
+
+  const meta = document.createElement('div');
+  meta.className = 'chat-widget-message-meta';
+  const at = new Date(message.at);
+  meta.textContent = `${message.username} — ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+
+  const body = document.createElement('div');
+  body.className = 'chat-widget-message-body';
+  body.textContent = message.text;
+
+  row.appendChild(meta);
+  row.appendChild(body);
+  chatWidgetMessagesEl.appendChild(row);
+
+  if (chatAutoScroll) {
+    chatWidgetMessagesEl.scrollTop = chatWidgetMessagesEl.scrollHeight;
+  }
+}
+
+/**
+ * Flashes the browser tab's title between chatBaseTitle and an
+ * unread-count marker -- the "attention grabbing" cue asked for
+ * alongside the in-panel unread badge below, for whenever the tab
+ * itself isn't the one currently in front. Runs continuously (not
+ * just once) until markChatSeenIfVisible() below calls
+ * stopChatTitleFlash().
+ */
+function startChatTitleFlash() {
+  if (chatTitleFlashHandle) return;
+  let showingAlert = false;
+  chatTitleFlashHandle = setInterval(() => {
+    showingAlert = !showingAlert;
+    document.title = showingAlert ? `(${chatUnreadCount}) New message — ${currentAppName}` : currentAppName;
+  }, 1000);
+}
+
+function stopChatTitleFlash() {
+  if (chatTitleFlashHandle) {
+    clearInterval(chatTitleFlashHandle);
+    chatTitleFlashHandle = null;
+  }
+  document.title = currentAppName;
+}
+
+function renderChatUnreadBadge() {
+  if (chatUnreadCount > 0) {
+    chatWidgetUnreadBadgeEl.textContent = String(chatUnreadCount);
+    chatWidgetUnreadBadgeEl.style.display = '';
+  } else {
+    chatWidgetUnreadBadgeEl.style.display = 'none';
+  }
+}
+
+/**
+ * The single rule this whole widget's "did they actually see it" state
+ * boils down to: unread count and the title flash only ever clear once
+ * the panel is BOTH expanded AND the browser tab itself is the visible
+ * one (not backgrounded, not a different tab in front). Called after
+ * every state change that could flip that combination either way --
+ * opening/minimizing the panel, and the page's own visibilitychange/
+ * focus events (wired up in initChatWidget() below) -- rather than
+ * each of those call sites duplicating this same condition.
+ */
+function markChatSeenIfVisible() {
+  if (!chatMinimized && !document.hidden) {
+    if (chatUnreadCount !== 0) {
+      chatUnreadCount = 0;
+      renderChatUnreadBadge();
+    }
+    stopChatTitleFlash();
+  }
+}
+
+function openChatWidget() {
+  chatMinimized = false;
+  chatWidgetPanelEl.style.display = '';
+  chatWidgetBarEl.style.display = 'none';
+  chatWidgetMessagesEl.scrollTop = chatWidgetMessagesEl.scrollHeight;
+  chatWidgetInputEl.focus();
+  markChatSeenIfVisible();
+}
+
+function minimizeChatWidget() {
+  chatMinimized = true;
+  chatWidgetPanelEl.style.display = 'none';
+  chatWidgetBarEl.style.display = '';
+}
+
+/**
+ * Called for every NEW message the SSE stream delivers (never for the
+ * initial backlog -- see initChatWidget() below, which renders that
+ * once, up front, via a plain loop over appendChatMessage() instead,
+ * so a fresh page load never bumps the unread count or flashes the
+ * title over messages that were already there). Per "the window opens
+ * up automatically if a new message arrives," a minimized widget is
+ * auto-expanded here rather than just incrementing the bar's badge and
+ * leaving it collapsed.
+ */
+function handleIncomingChatMessage(message) {
+  appendChatMessage(message);
+  if (chatMinimized) openChatWidget();
+  chatUnreadCount += 1;
+  renderChatUnreadBadge();
+  startChatTitleFlash();
+  // If it turns out the panel was already open with the tab itself
+  // genuinely in front (or openChatWidget() just made that true, e.g.
+  // the widget was minimized but this browser tab was the active one),
+  // this immediately clears what was just set above -- net effect:
+  // no badge, no flash, since the message is already visibly on
+  // screen. Otherwise (tab backgrounded, or a different tab in front)
+  // this is a no-op and the flash/badge above keeps running until the
+  // tab is actually brought back to front.
+  markChatSeenIfVisible();
+}
+
+/**
+ * Wires up the floating chat widget and opens its one SSE connection.
+ * Called once from init()'s "Initial data loads" section, same as
+ * initLockStatus().
+ */
+function initChatWidget() {
+  chatWidgetBarEl = document.getElementById('chatWidgetBar');
+  chatWidgetPanelEl = document.getElementById('chatWidgetPanel');
+  chatWidgetMessagesEl = document.getElementById('chatWidgetMessages');
+  chatWidgetFormEl = document.getElementById('chatWidgetForm');
+  chatWidgetInputEl = document.getElementById('chatWidgetInput');
+  chatWidgetUnreadBadgeEl = document.getElementById('chatWidgetUnreadBadge');
+  const chatWidgetMinimizeBtn = document.getElementById('chatWidgetMinimizeBtn');
+
+  chatWidgetBarEl.addEventListener('click', openChatWidget);
+  chatWidgetBarEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openChatWidget();
+    }
+  });
+  chatWidgetMinimizeBtn.addEventListener('click', minimizeChatWidget);
+
+  // Only auto-scroll on a new message if the reader was already at (or
+  // very near) the bottom -- see chatAutoScroll's own doc comment
+  // above.
+  chatWidgetMessagesEl.addEventListener('scroll', () => {
+    const el = chatWidgetMessagesEl;
+    chatAutoScroll = (el.scrollHeight - el.scrollTop - el.clientHeight) < 40;
+  });
+
+  // Covers both "switched back to this tab" and "switched back to
+  // this browser window" -- see markChatSeenIfVisible()'s own doc
+  // comment for the condition both of these feed into.
+  document.addEventListener('visibilitychange', markChatSeenIfVisible);
+  window.addEventListener('focus', markChatSeenIfVisible);
+
+  chatWidgetFormEl.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = chatWidgetInputEl.value.trim();
+    if (!text) return;
+    chatWidgetInputEl.value = '';
+    chatWidgetInputEl.disabled = true;
+    try {
+      const res = await fetch('/chat/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Request failed: ${res.status}`);
+      }
+      // No local append here -- the SSE push this triggers is the one
+      // source of truth every connected tab (including this one)
+      // renders from, same "server pushes it back, nothing is applied
+      // directly here" pattern the Force-unlock and reservation Join/
+      // Leave handlers above already use.
+    } catch (err) {
+      console.warn('Could not send chat message:', err);
+      chatWidgetInputEl.value = text; // give it back rather than just losing it
+    } finally {
+      chatWidgetInputEl.disabled = false;
+      chatWidgetInputEl.focus();
+    }
+  });
+
+  // Same "EventSource reconnects on its own, no extra code needed"
+  // reasoning as the lock-status stream above. A "backlog" payload
+  // fully replaces #chatWidgetMessages' contents rather than
+  // appending to it -- correct both for the very first connection AND
+  // for a reconnect after a drop, which also receives a fresh backlog
+  // (see GET /chat/stream's own doc comment in index.js) and would
+  // otherwise duplicate every message still within that backlog.
+  const chatStream = new EventSource('/chat/stream');
+  chatStream.onmessage = (e) => {
+    let payload;
+    try {
+      payload = JSON.parse(e.data);
+    } catch (err) {
+      console.warn('Could not parse a chat-stream update:', err);
+      return;
+    }
+    if (payload.type === 'backlog') {
+      chatWidgetMessagesEl.textContent = '';
+      for (const message of payload.messages) appendChatMessage(message);
+    } else if (payload.type === 'message') {
+      handleIncomingChatMessage(payload.message);
+    }
+  };
+  chatStream.onerror = (err) => {
+    console.warn('Chat stream error (it will retry automatically):', err);
+  };
+}
+
 // ---- Logs tab ----
 //
 // Backs #tabPanel-logs: pick a log file -> see a compact, newest-first
@@ -4855,6 +5111,7 @@ function init() {
   loadExampleQuestions();
   initLockStatus();
   initRole();
+  initChatWidget();
   refreshWorkspaces();
   refreshModels();
   refreshIdealTopics();

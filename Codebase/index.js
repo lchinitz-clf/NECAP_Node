@@ -41,6 +41,7 @@ const { basicAuth, resolveRole } = require('./src/basicAuth');
 const { sendRubricCompletionEmail } = require('./src/emailNotify');
 const appLock = require('./src/appLock');
 const reservationQueue = require('./src/reservationQueue');
+const chatStore = require('./src/chatStore');
 const { isValidEmailAddress } = require('./public/validation.js');
 
 // "Compare across documents" chunk-count advisory guidance (the "20
@@ -347,6 +348,73 @@ app.post('/reservations/claim', (req, res) => {
   // caller can actually start a run; that's lockGate()'s job alone.
   logAction({ req, type: 'reservationClaim', success: result.ok, ...(result.ok ? {} : { error: result.reason }) });
   res.json(result);
+});
+
+/**
+ * GET /chat/stream
+ * POST /chat/send
+ *
+ * A bare-bones, server-hosted chat channel so whoever has this app
+ * open can coordinate with whoever else does -- see
+ * src/chatStore.js's own top-of-file comment for the whole feature.
+ * Independent of both the whole-app lock and the reservation queue
+ * above: anyone can post or read here regardless of who holds the
+ * lock or where the reservation queue stands, so neither route below
+ * goes through lockGate().
+ *
+ * No login required, unlike the reservation routes above -- "who said
+ * this" matters far less here than "did everyone see it," so even a
+ * deployment with no Basic Auth configured at all (where req.authUser
+ * is never set) can still use this, under the display name "unknown"
+ * for anyone not logged in. See chatStore.postMessage()'s own doc
+ * comment.
+ *
+ * Deliberately not run through logAction() -- see src/chatStore.js's
+ * own doc comment for why routing free-text chat through a log meant
+ * to persist indefinitely would undercut this feature's "fine to lose
+ * this" design.
+ */
+app.get('/chat/stream', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no', // tells nginx (if this is ever proxied through one) not to buffer this response
+  });
+  res.flushHeaders();
+
+  // One-time catch-up, then live pushes of whatever's posted after --
+  // see chatStore.subscribe()'s own doc comment for why those are two
+  // separate steps here, unlike appLock's single combined
+  // snapshot-plus-subscribe. Also doubles as this connection's
+  // reconnect behavior: EventSource reconnecting after a drop looks
+  // identical to a brand new connection from here, and simply gets
+  // caught up again via the same backlog payload, which is also why
+  // the client (see script.js) fully re-renders from a "backlog"
+  // payload rather than appending it.
+  res.write(`data: ${JSON.stringify({ type: 'backlog', messages: chatStore.getRecent() })}\n\n`);
+
+  const unsubscribe = chatStore.subscribe((message) => {
+    res.write(`data: ${JSON.stringify({ type: 'message', message })}\n\n`);
+  });
+
+  const heartbeat = setInterval(() => {
+    res.write(': heartbeat\n\n');
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
+});
+
+app.post('/chat/send', (req, res) => {
+  const text = (req.body && req.body.text) || '';
+  const result = chatStore.postMessage(req.authUser || 'unknown', text);
+  if (!result.ok) {
+    return res.status(400).json({ error: 'Message cannot be empty.' });
+  }
+  res.json({ ok: true });
 });
 
 /**
