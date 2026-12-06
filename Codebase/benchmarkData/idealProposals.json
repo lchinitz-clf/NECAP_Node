@@ -1,11 +1,6 @@
 {
   "defaultCompareInstruction": [
-    "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.",
-    "After your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.",
-    "If more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.",
-    "For each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].",
-    "Once you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.",
-    "Do not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer."
+    "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict, wrapped in <verdict></verdict> tags: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all. For example: <verdict>EXCEEDS</verdict>.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  This is a firm requirement.  Do not provide any quotes, no matter how short, without the \"Quote\" tag and the [source material] information.\nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.  Do not add commentary such as \"[sic]\".  Never modify the quote in any way, including to make it grammatically correct within a larger sentence into which it is embedded.  Do not change a quote you believe to contain a typo.  If you believe the quote to contain a typo, you should mention that after quoting the text verbatim from the provided material.  The material between the quotation marks must be exactly as it appears in the provided material.\nIf the verdict is either FALLS SHORT or EXCEEDS, provide the rationale to justify that determination, wrapped in <rationale></rationale> tags instead of a titled paragraph. This is a mandatory step. You are not finished with the response until this instruction has been followed. For example: <rationale>Your reasoning here.</rationale>.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
   ],
   "topics": [
     {
@@ -393,8 +388,7 @@
           "included": true
         }
       ],
-      "description": "LMC update, 11-17-26",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
+      "description": "LMC update, 11-17-26"
     },
     {
       "id": "coastal-resilience",
@@ -696,151 +690,184 @@
           "included": true
         }
       ],
-      "description": "KB Update from 10/26/2026",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
+      "description": "KB Update from 10/26/2026"
     },
     {
       "id": "community-engagement-equity",
       "label": "Community Engagement Equity",
-      "description": "Policy proposals for community engagement and equity.",
       "attributes": [
         {
           "name": "CEE1 - Identifying and Understanding Impacts Upon Communities - Community Identification",
-          "proposal": "Identify how the climate adaptation plan describes the process for identifying Environmental Justice (EJ) and \nequity-deserving populations."
+          "proposal": "Identify how the climate adaptation plan describes the process for identifying Environmental Justice (EJ) and \nequity-deserving populations.",
+          "included": true
         },
         {
           "name": "CEE2 - Identifying and Understanding Impacts Upon Communities - Community Identification",
-          "proposal": "According to the climate adaptation plan, were community-based organizations (CBOs) and civil society organizations (CSOs)  involved in the identification of communities at risk, the development of the adaptation plan, its implementation, and the evaluation of its effectiveness?"
+          "proposal": "According to the climate adaptation plan, were community-based organizations (CBOs) and civil society organizations (CSOs)  involved in the identification of communities at risk, the development of the adaptation plan, its implementation, and the evaluation of its effectiveness?",
+          "included": true
         },
         {
           "name": "CEE3 - Identifying and Understanding Impacts Upon Communities - Community Identification",
-          "proposal": "Does the climate adaptation plan detail the extent to which Environmental Justice (EJ) and equity-deserving populations \n(including low-income, people of color, rural communities, people with disabilities, elderly, youth, Indigenous peoples, LGBTQIA+)  were involved in all stages of the policy design and implementation process?"
+          "proposal": "Does the climate adaptation plan detail the extent to which Environmental Justice (EJ) and equity-deserving populations \n(including low-income, people of color, rural communities, people with disabilities, elderly, youth, Indigenous peoples, LGBTQIA+)  were involved in all stages of the policy design and implementation process?",
+          "included": true
         },
         {
           "name": "CEE4 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan include an analysis of how the adverse impacts of climate change are distributed across \ndifferent communities?"
+          "proposal": "Does the climate adaptation plan include an analysis of how the adverse impacts of climate change are distributed across \ndifferent communities?",
+          "included": true
         },
         {
           "name": "CEE5 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan identify specific populations that are considered to be more vulnerable to the impacts of climate change?"
+          "proposal": "Does the climate adaptation plan identify specific populations that are considered to be more vulnerable to the impacts of climate change?",
+          "included": true
         },
         {
           "name": "CEE6 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan identify specific populations that are likely to experience a greater magnitude of climate change impacts?"
+          "proposal": "Does the climate adaptation plan identify specific populations that are likely to experience a greater magnitude of climate change impacts?",
+          "included": true
         },
         {
           "name": "CEE7 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan identify specific populations that are likely to experience a greater frequency of climate change impacts?"
+          "proposal": "Does the climate adaptation plan identify specific populations that are likely to experience a greater frequency of climate change impacts?",
+          "included": true
         },
         {
           "name": "CEE8 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan acknowledge that certain populations may face multiple, overlapping climate change \nimpacts?"
+          "proposal": "Does the climate adaptation plan acknowledge that certain populations may face multiple, overlapping climate change \nimpacts?",
+          "included": true
         },
         {
           "name": "CEE9 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan compare the distribution of climate change impacts with indicators of socioeconomic vulnerability?  Indicators of vulnerability include: age, low income, disability, chronic illness, non-native English speakers, immigration status, etc.?"
+          "proposal": "Does the climate adaptation plan compare the distribution of climate change impacts with indicators of socioeconomic vulnerability?  Indicators of vulnerability include: age, low income, disability, chronic illness, non-native English speakers, immigration status, etc.?",
+          "included": true
         },
         {
           "name": "CEE10 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan describe whether impacted communities were involved in the process of identifying and \nanalyzing climate change impacts?"
+          "proposal": "Does the climate adaptation plan describe whether impacted communities were involved in the process of identifying and \nanalyzing climate change impacts?",
+          "included": true
         },
         {
           "name": "CEE11 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan state that the impact analysis incorporates community-generated data, traditional \necological knowledge, stories, and lived experiences alongside technical models and projections?"
+          "proposal": "Does the climate adaptation plan state that the impact analysis incorporates community-generated data, traditional \necological knowledge, stories, and lived experiences alongside technical models and projections?",
+          "included": true
         },
         {
           "name": "CEE12 - Identifying and Understanding Impacts Upon Communities - Distributional Impact Analysis",
-          "proposal": "Does the climate adaptation plan address the risk of climate gentrification and the potential for increased housing costs in \nvulnerable communities?"
+          "proposal": "Does the climate adaptation plan address the risk of climate gentrification and the potential for increased housing costs in \nvulnerable communities?",
+          "included": true
         },
         {
           "name": "CEE13 - Participation - Barriers",
-          "proposal": "Does the climate adaptation plan describe efforts made to remove barriers to community participation, such as providing  translation, accessible meeting locations and times, childcare, etc.?"
+          "proposal": "Does the climate adaptation plan describe efforts made to remove barriers to community participation, such as providing  translation, accessible meeting locations and times, childcare, etc.?",
+          "included": true
         },
         {
           "name": "CEE14 - Participation - Communication",
-          "proposal": "What types of information about climate change were provided to community members, and in what formats, according to the climate adaptation plan?"
+          "proposal": "What types of information about climate change were provided to community members, and in what formats, according to the climate adaptation plan?",
+          "included": true
         },
         {
           "name": "CEE15 - Participation - Communication",
-          "proposal": "Were trusted members of the impacted communities involved in the communication efforts related to the climate adaptation plan, as described in the plan?"
+          "proposal": "Were trusted members of the impacted communities involved in the communication efforts related to the climate adaptation plan, as described in the plan?",
+          "included": true
         },
         {
           "name": "CEE16 - Participation - Continuing Engagement",
-          "proposal": "What measures are outlined in the climate adaptation plan to empower communities to sustain adaptation efforts over the long -term?"
+          "proposal": "What measures are outlined in the climate adaptation plan to empower communities to sustain adaptation efforts over the long -term?",
+          "included": true
         },
         {
           "name": "CEE17 - Participation - Continuing Engagement",
-          "proposal": "Does the climate adaptation plan specify how progress will be reported back to communities in transparent and accessible ways to encourage ongoing participation?"
+          "proposal": "Does the climate adaptation plan specify how progress will be reported back to communities in transparent and accessible ways to encourage ongoing participation?",
+          "included": true
         },
         {
           "name": "CEE18 - Participation - Continuing Engagement",
-          "proposal": "Does the climate adaptation plan outline a process for course correction if evidence suggests unintended inequitable pathways or outcomes are emerging?"
+          "proposal": "Does the climate adaptation plan outline a process for course correction if evidence suggests unintended inequitable pathways or outcomes are emerging?",
+          "included": true
         },
         {
           "name": "CEE19 - Participation - Continuing Engagement",
-          "proposal": "How does the climate adaptation plan involve communities in ongoing monitoring, evaluation, and accountability measures related to the adaptation efforts?"
+          "proposal": "How does the climate adaptation plan involve communities in ongoing monitoring, evaluation, and accountability measures related to the adaptation efforts?",
+          "included": true
         },
         {
           "name": "CEE20 - Solutions - Prioritization",
-          "proposal": "For each major proposed adaptation measure in the climate adaptation plan, is an assessment of the distribution of benefits and costs considered?"
+          "proposal": "For each major proposed adaptation measure in the climate adaptation plan, is an assessment of the distribution of benefits and costs considered?",
+          "included": true
         },
         {
           "name": "CEE21 - Solutions - Prioritization",
-          "proposal": "Does the climate adaptation plan state that adaptation measures are prioritized taking into account the burdens and \nvulnerabilities of Environmental Justice (EJ) communities and equity-deserving populations?"
+          "proposal": "Does the climate adaptation plan state that adaptation measures are prioritized taking into account the burdens and \nvulnerabilities of Environmental Justice (EJ) communities and equity-deserving populations?",
+          "included": true
         },
         {
           "name": "CEE22 - Solutions - Prioritization",
-          "proposal": "What specific indicators are tracked to measure equity outcomes in the climate adaptation plan (e.g., reductions in \nheat-related illness, displacement rates, access to green space, continuity of utility services, access to continuity of transporation services, community satisfaction and trust)?"
+          "proposal": "What specific indicators are tracked to measure equity outcomes in the climate adaptation plan (e.g., reductions in \nheat-related illness, displacement rates, access to green space, continuity of utility services, access to continuity of transporation services, community satisfaction and trust)?",
+          "included": true
         },
         {
           "name": "CEE23 - Solutions - Prioritization",
-          "proposal": "Does the climate adaptation plan define what successful adaptation would look like from the perspective of Environmental Justice (EJ) and equity-deserving communities?"
+          "proposal": "Does the climate adaptation plan define what successful adaptation would look like from the perspective of Environmental Justice (EJ) and equity-deserving communities?",
+          "included": true
         },
         {
           "name": "CEE24 - Solutions - Prioritization",
-          "proposal": "How does the climate adaptation plan consider Indigenous rights and cultures in adaptation priorities?"
+          "proposal": "How does the climate adaptation plan consider Indigenous rights and cultures in adaptation priorities?",
+          "included": true
         },
         {
           "name": "CEE25 - Solutions - Specific Considerations",
-          "proposal": "Does the climate adaptation plan include anti-displacement tools, such as tenant protections, affordable housing \ninitiatives, or community land trusts, as a measure to mitigate the risk of climate gentrification?"
+          "proposal": "Does the climate adaptation plan include anti-displacement tools, such as tenant protections, affordable housing \ninitiatives, or community land trusts, as a measure to mitigate the risk of climate gentrification?",
+          "included": true
         },
         {
           "name": "CEE26 - Solutions - Resources",
-          "proposal": "Does the climate adaptation plan address distributive equity by specifying a percentage of climate adaptation resources to be dedicated to disadvantaged communities?"
+          "proposal": "Does the climate adaptation plan address distributive equity by specifying a percentage of climate adaptation resources to be dedicated to disadvantaged communities?",
+          "included": true
         },
         {
           "name": "CEE27 - Solutions - Resources",
-          "proposal": "Does the climate adaptation plan outline the creation or expansion of programs to provide technical assistance to local municipalities and tribal communities for their own climate adaptation planning?"
+          "proposal": "Does the climate adaptation plan outline the creation or expansion of programs to provide technical assistance to local municipalities and tribal communities for their own climate adaptation planning?",
+          "included": true
         },
         {
           "name": "CEE28 - Solutions - Resources",
-          "proposal": "How do the funding criteria and scoring systems for climate adaptation projects in the plan reward, penalize, or inhibit \nprojects that primarily serve Environmental Justice (EJ) and equity-deserving communities?"
+          "proposal": "How do the funding criteria and scoring systems for climate adaptation projects in the plan reward, penalize, or inhibit \nprojects that primarily serve Environmental Justice (EJ) and equity-deserving communities?",
+          "included": true
         },
         {
           "name": "CEE29 - Solutions - Resources",
-          "proposal": "Are there dedicated funding streams within the climate adaptation plan specifically for EJ-led, Indigenous-led, or \ncommunity-based projects, in addition to large-scale infrastructure projects led by state agencies?"
+          "proposal": "Are there dedicated funding streams within the climate adaptation plan specifically for EJ-led, Indigenous-led, or \ncommunity-based projects, in addition to large-scale infrastructure projects led by state agencies?",
+          "included": true
         },
         {
           "name": "CEE30 - Solutions - Resources",
-          "proposal": "Is a defined share of adaptation funds for participatory budgeting or other resident-led allocation processes?"
+          "proposal": "Is a defined share of adaptation funds for participatory budgeting or other resident-led allocation processes?",
+          "included": true
         },
         {
           "name": "CEE31 - Governance - Decentralization",
-          "proposal": "Does the climate adaptation plan allocate a defined share of adaptation funds for participatory budgeting or other \nresident-led allocation processes?"
+          "proposal": "Does the climate adaptation plan allocate a defined share of adaptation funds for participatory budgeting or other \nresident-led allocation processes?",
+          "included": true
         },
         {
           "name": "CEE34 - Governance - Decentralization",
-          "proposal": "Does the climate adaptation plan provide information that enables local municipalities and tribal communities to assess  their own climate and social vulnerability?"
+          "proposal": "Does the climate adaptation plan provide information that enables local municipalities and tribal communities to assess  their own climate and social vulnerability?",
+          "included": true
         },
         {
           "name": "CEE35 - Governance - Structure",
-          "proposal": "Do relevant governance structures (boards, advisory councils, community oversight committees) outlined in the climate adaptation plan include representatives from Environmental Justice (EJ) and equity-deserving communities with real authority over priorities, budgets, and trade-offs?"
+          "proposal": "Do relevant governance structures (boards, advisory councils, community oversight committees) outlined in the climate adaptation plan include representatives from Environmental Justice (EJ) and equity-deserving communities with real authority over priorities, budgets, and trade-offs?",
+          "included": true
         },
         {
           "name": "CEE36 - Governance - Redress & Accountability",
-          "proposal": "What mechanisms are in place within the climate adaptation plan to allow communities to challenge decisions, file \ncomplaints, or seek remedies if adaptation projects cause harm?"
+          "proposal": "What mechanisms are in place within the climate adaptation plan to allow communities to challenge decisions, file \ncomplaints, or seek remedies if adaptation projects cause harm?",
+          "included": true
         }
-      ]
+      ],
+      "description": "Policy proposals for community engagement and equity."
     },
     {
       "id": "high-wind",
@@ -1087,8 +1114,7 @@
           "included": true
         }
       ],
-      "description": "LMC update, 10/29/2026",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state.\nNote that the plan may use other terms instead of \"High Wind\", such as \"Extreme Wind\" or \"Fortified Wind\" or \"Strong Wind\".  These should be considered synonyms.  Also, consider any terms such as \"Hurricane\" or \"Tornado\" or \"Typhoon\" to be synonymous with \"High Wind\"."
+      "description": "LMC update, 10/29/2026"
     },
     {
       "id": "extreme-heat",
@@ -1335,8 +1361,7 @@
           "included": true
         }
       ],
-      "description": "KB update, 10/23/2026",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
+      "description": "KB update, 10/23/2026"
     },
     {
       "id": "governance",
@@ -1438,8 +1463,7 @@
           "included": true
         }
       ],
-      "description": "Update from KB, 10/27/2026",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
+      "description": "Update from KB, 10/27/2026"
     },
     {
       "id": "city-level-hazard",
@@ -1711,8 +1735,7 @@
           "included": true
         }
       ],
-      "description": "City level hazard mitigation plans.",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer."
+      "description": "City level hazard mitigation plans."
     },
     {
       "id": "drought",
@@ -1999,8 +2022,7 @@
           "included": true
         }
       ],
-      "description": "Updated version from LMC, 10/29/2026",
-      "compareInstruction": "Answer the question or address the criterion below thoroughly and directly, using only the material provided. Include every specific figure, number, example, or detail you find, even if you can only address part of what's asked. Do not skip straight to a judgment — give the full, direct answer first.\nAfter your direct answer, give a verdict: MATCHES if the material fully answers or satisfies what's asked, FALLS SHORT if it partially addresses it or gives less than what's asked, EXCEEDS if it goes beyond what's asked, or NOT ADDRESSED if the material says nothing relevant to this at all.\nIf the question uses shall/should/may language, define EXCEEDS to mean \"addresses all shall requirements and some of the should/may requirements\", MATCHES to mean \"addresses all of the shall requirements\", FALLS SHORT to mean \"does not address all shall requirements, but addresses at least some of the shall/should/may requirements\", and NOT ADDRESSED to mean \"does not address any of the shall/should/may requirements.\"\nIf more than one attribute is listed above, address them one at a time, in order: give each attribute its own direct answer followed by its own verdict, clearly labeled by that attribute's name, and do not blend separate attributes' information together into a single combined answer or verdict.\nFor each answer, provide one or more direct quotes from the provided material that best illustrate the point(s) being made, in the format: Quote: \"<a short phrase copied word-for-word from the proposal>\" [<source file name>, chunk <chunk number>].  \nOnce you have given your direct answer and verdict for an attribute, move on immediately — do not re-examine, re-derive, or revise it. If you are genuinely torn between two verdicts for the same attribute, choose the more conservative one (FALLS SHORT rather than MATCHES) and continue; do not keep switching between them.\nDo not repeat, restate, quote, or summarize any part of these instructions in your reply, and do not add any preamble, acknowledgment, or introduction before your answer — begin your response immediately with your direct answer.\nLean towards providing a verbose answer with as much detail as possible, rather than a short, terse answer.\nFor any quote provided, always use the entire quote.  Do not paraphrase or shorten the quote using ellipses.\nIf the verdict is either \"FALLS SHORT\" or \"EXCEEDS\", provide the rationale to justify that determination.\nFor any material from the state plan used as evidence, note specifically if this material references a plan that the state is considering, or if it is an example of a plan from an entirely different state."
+      "description": "Updated version from LMC, 10/29/2026"
     }
   ]
 }

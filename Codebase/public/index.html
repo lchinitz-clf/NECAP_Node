@@ -378,6 +378,22 @@
               from every other topic. Leave blank to use
               idealProposals.json's shared default instruction.
             </p>
+
+            <!-- Default-instruction viewer -- see
+                 initRubricDefaultInstructionViewer() in script.js.
+                 Fetches GET /ideal-proposals/default-compare-instruction
+                 lazily, the first time this disclosure is actually
+                 opened, rather than on every Rubric Control page load --
+                 most topics never need to open this at all. -->
+            <details class="rubric-default-instruction" id="rubricDefaultInstructionWrap">
+              <summary>View the default comparison instruction</summary>
+              <div class="rubric-default-instruction-body">
+                <div id="rubricDefaultInstructionText" class="rubric-default-instruction-text">Loading…</div>
+                <div class="button-row">
+                  <button type="button" id="rubricUseDefaultInstructionBtn" class="btn-secondary">Use this as a starting point</button>
+                </div>
+              </div>
+            </details>
           </details>
 
           <div class="workspace-actions">

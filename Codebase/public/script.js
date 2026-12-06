@@ -1582,10 +1582,22 @@ function renderAttributeResults(batches, numCtx, threshold) {
       anyRecords = true;
       const tr = document.createElement('tr');
       const catClass = CATEGORY_CLASS[r.category] || '';
+      // A separately-tagged <rationale> (see rationaleText on
+      // parseComparisonAnswer()'s return shape in
+      // src/responseParser.js) renders as its own visually distinct
+      // block below the prose result, rather than inline with it, per
+      // the explicit request that it "pop" and read as separate from
+      // the rest of the answer. Only an attribute whose instruction
+      // actually used the <rationale> tag has anything here — see
+      // RATIONALE_TAG_RE's own doc comment — so this is empty for
+      // every row from an instruction that hasn't been updated yet.
+      const rationaleHtml = r.rationaleText
+        ? `<div class="rationale-pop"><span class="rationale-pop-label">Rationale</span>${escapeHtml(r.rationaleText)}</div>`
+        : '';
       tr.innerHTML = `
         <td>${escapeHtml(r.name)}</td>
         <td>${escapeHtml(r.proposal)}</td>
-        <td>${escapeHtml(r.resultText)}</td>
+        <td>${escapeHtml(r.resultText)}${rationaleHtml}</td>
         <td class="${catClass}">${escapeHtml(r.category || '(unparsed — see answer above)')}</td>
         <td class="sources-cell">${sourcesHtml}</td>
       `;
@@ -1605,11 +1617,16 @@ function renderAttributeResults(batches, numCtx, threshold) {
 
 /**
  * Turns the accumulated batches into CSV text: Attribute name,
- * Proposal, LLM result, LLM analysis, Source document(s) — the five
- * columns for the Excel/CSV export, in that order. The last column
- * lists every block retrieved for that row's batch (see the doc
- * comment on renderSourceChips() above for why it's the whole batch's
- * sources, not an attribute-specific subset), as
+ * Proposal, LLM result, LLM analysis, Rationale, Source document(s) —
+ * the six columns for the Excel/CSV export, in that order. Rationale
+ * is '' for any row whose instruction didn't produce a separately-
+ * tagged <rationale> (see rationaleText on parseComparisonAnswer()'s
+ * return shape in src/responseParser.js) — most rows, until every
+ * rubric instruction is updated to use the tag — rather than omitting
+ * the column itself, so the export's column count never shifts row to
+ * row. The last column lists every block retrieved for that row's
+ * batch (see the doc comment on renderSourceChips() above for why it's
+ * the whole batch's sources, not an attribute-specific subset), as
  * "<file> #<block>" pairs separated by "; " — page numbers aren't
  * tracked per block today (see extract.js), so a document/block
  * reference is the most specific citation available. A field
@@ -1632,11 +1649,11 @@ function csvEscape(value) {
 }
 
 function buildAttributeResultsCsv(batches) {
-  const rows = [['Attribute name', 'Proposal', 'LLM result', 'LLM analysis', 'Source document(s)']];
+  const rows = [['Attribute name', 'Proposal', 'LLM result', 'LLM analysis', 'Rationale', 'Source document(s)']];
   for (const batch of batches) {
     const sourceRefs = (batch.sources || []).map((s) => `${s.sourceFile} #${s.chunkIndex}`).join('; ');
     for (const r of batch.records || []) {
-      rows.push([r.name, r.proposal, r.resultText, r.category, sourceRefs]);
+      rows.push([r.name, r.proposal, r.resultText, r.category, r.rationaleText || '', sourceRefs]);
     }
   }
   return '﻿' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
@@ -3139,6 +3156,7 @@ async function refreshLogFiles() {
 let rubricTopicsBody, rubricTopicsEmpty, rubricTopicsError;
 let rubricForm, rubricFormHeading, rubricFormHint;
 let rubricTopicId, rubricTopicIdHint, rubricTopicLabel, rubricTopicDescription, rubricCompareInstruction;
+let rubricDefaultInstructionWrap, rubricDefaultInstructionText, rubricUseDefaultInstructionBtn;
 let rubricAttributesBody, rubricAddAttributeBtn, rubricIncludeAllBtn, rubricExcludeAllBtn;
 let rubricXlsxFile, rubricXlsxFieldsRow, rubricXlsxSheet, rubricXlsxNameColumns, rubricXlsxProposalColumn, rubricXlsxImportBtn, rubricXlsxStatus, rubricXlsxError;
 let rubricSaveBtn, rubricCancelEditBtn, rubricExportCsvBtn, rubricFormStatus, rubricFormError;
@@ -3151,6 +3169,80 @@ let rubricEditingTopicId = null;
 // person to re-pick it; a browser File object can be attached to more
 // than one FormData/fetch call without issue.
 let rubricXlsxSelectedFile = null;
+
+// The resolved default comparison instruction (see GET
+// /ideal-proposals/default-compare-instruction in index.js), cached
+// client-side the first time it's actually fetched so re-opening the
+// viewer below, or switching between topics being edited, never
+// re-fetches it needlessly — the default is shared across every topic
+// and never changes without an idealProposals.json edit, which always
+// means a fresh page load anyway. '' until a successful fetch has
+// completed.
+let rubricDefaultInstructionCache = '';
+let rubricDefaultInstructionFetchPromise = null;
+
+/**
+ * Fetches the resolved default comparison instruction exactly once
+ * (subsequent calls reuse rubricDefaultInstructionCache /
+ * rubricDefaultInstructionFetchPromise rather than re-requesting it) —
+ * called from initRubricDefaultInstructionViewer() below the first
+ * time the viewer's own <details> is actually opened, not on every
+ * Rubric Control page load, since most topic edits never touch this
+ * at all.
+ * @returns {Promise<string>}
+ */
+function ensureRubricDefaultInstructionLoaded() {
+  if (rubricDefaultInstructionFetchPromise) return rubricDefaultInstructionFetchPromise;
+  rubricDefaultInstructionFetchPromise = (async () => {
+    try {
+      const res = await fetch('/ideal-proposals/default-compare-instruction');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load the default comparison instruction');
+      rubricDefaultInstructionCache = data.instruction || '';
+      return rubricDefaultInstructionCache;
+    } catch (err) {
+      // Allow a retry on the NEXT open rather than permanently caching
+      // a failure — a transient network blip shouldn't require a full
+      // page reload to recover from.
+      rubricDefaultInstructionFetchPromise = null;
+      throw err;
+    }
+  })();
+  return rubricDefaultInstructionFetchPromise;
+}
+
+/**
+ * Wires up the "View the default comparison instruction" disclosure
+ * next to the per-topic override textarea (#rubricCompareInstruction)
+ * in the Rubric Control editor — see index.html for the markup this
+ * attaches to. Lets someone editing a topic actually see what it
+ * falls back to before deciding whether this one needs its own
+ * override, and offers a one-click way to copy that default text into
+ * the override box as a starting point to tweak rather than write one
+ * from scratch.
+ */
+function initRubricDefaultInstructionViewer() {
+  rubricDefaultInstructionWrap = document.getElementById('rubricDefaultInstructionWrap');
+  rubricDefaultInstructionText = document.getElementById('rubricDefaultInstructionText');
+  rubricUseDefaultInstructionBtn = document.getElementById('rubricUseDefaultInstructionBtn');
+  if (!rubricDefaultInstructionWrap) return; // markup not present — nothing to wire up
+
+  rubricDefaultInstructionWrap.addEventListener('toggle', () => {
+    if (!rubricDefaultInstructionWrap.open) return;
+    rubricDefaultInstructionText.textContent = 'Loading…';
+    ensureRubricDefaultInstructionLoaded()
+      .then((text) => { rubricDefaultInstructionText.textContent = text; })
+      .catch((err) => { rubricDefaultInstructionText.textContent = `Could not load the default instruction: ${err.message}`; });
+  });
+
+  rubricUseDefaultInstructionBtn.addEventListener('click', () => {
+    if (!rubricDefaultInstructionCache) return; // nothing successfully fetched yet — nothing to copy
+    if (rubricCompareInstruction.value.trim() && !confirm('Replace the current comparison instruction text with the default?')) {
+      return;
+    }
+    rubricCompareInstruction.value = rubricDefaultInstructionCache;
+  });
+}
 
 /**
  * (Re)loads the Rubric Control tab's topic list from GET
@@ -5117,5 +5209,6 @@ function init() {
   refreshIdealTopics();
   resetRubricForm();
   refreshRubricTopics();
+  initRubricDefaultInstructionViewer();
   refreshLogFiles();
 }

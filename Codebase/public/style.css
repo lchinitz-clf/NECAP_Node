@@ -500,6 +500,42 @@ td.cat-unverified-match { color: #1d4ed8; font-weight: 600; }
 td.cat-falls-short { color: var(--low); font-weight: 600; }
 td.cat-not-addressed { color: #b91c1c; font-weight: 600; }
 
+/* Rationale "pop" block — a separately-tagged <rationale> (see
+   rationaleText on parseComparisonAnswer()'s return shape in
+   src/responseParser.js) rendered inside the per-attribute results
+   table's "LLM result" cell, right after the result prose (see
+   renderAttributeResults() in script.js), but set apart from it as
+   its own small bordered callout rather than left running on as more
+   of the same paragraph — the explicit ask behind this feature was
+   that it "pop" and read as separate from the rest of the answer.
+   Reuses the same accent blue #question/#idealTopic already use
+   elsewhere on this tab (rather than --ok/--low, which already carry
+   a verdict meaning of their own here — green/amber would make a
+   rationale look like a second, competing verdict signal sitting
+   right next to the real one in the Verdict column) so this reads as
+   "supporting detail," not as a second judgment. Only ever present
+   for a row whose instruction actually used the <rationale> tag —
+   empty for every row from an instruction that hasn't been updated
+   yet, so this never disturbs the existing No-rationale cell styling
+   at all. */
+.rationale-pop {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-bg);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.92em;
+}
+.rationale-pop-label {
+  display: block;
+  font-size: 0.72em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  margin-bottom: 0.2rem;
+}
+
 /* Documents table's "Description" field — a <textarea> (see
    refreshDocuments() and saveDocumentDescription() in script.js), a
    few rows tall by default (its `rows` property, set in script.js,

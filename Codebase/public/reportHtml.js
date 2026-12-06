@@ -256,6 +256,26 @@ function renderResultTextHtml(resultText) {
 }
 
 /**
+ * Renders a per-attribute <rationale> (see rationaleText on
+ * parseComparisonAnswer()'s return shape in src/responseParser.js) as
+ * its own visually distinct block in the standalone report — the
+ * report-side equivalent of the on-screen ".rationale-pop" block (see
+ * renderAttributeResults() and style.css in this app), so the same
+ * "pop" treatment reaches the downloadable/emailed report too, not
+ * just the live table. Plain escaped prose, newlines turned into
+ * <br> the same way renderResultTextHtml() above does for ordinary
+ * result text — a rationale is free-form writing, not something with
+ * its own quote/citation shape to re-markup.
+ * @param {string} rationaleText
+ * @returns {string} HTML, or '' if rationaleText is empty
+ */
+function renderRationaleHtml(rationaleText) {
+  if (!rationaleText) return '';
+  const escaped = escapeHtml(rationaleText).replace(/\n/g, '<br>');
+  return `<div class="rationale-pop"><span class="rationale-pop-label">Rationale</span>${escaped}</div>`;
+}
+
+/**
  * Formats the "Settings" row: one small pill per Advanced-settings
  * field the run was made with, reusing the same `.chip` styling the
  * per-attribute Sources line already uses (see the summary/detail
@@ -327,9 +347,11 @@ function formatSettingsChips(meta) {
  * per attribute with the verdict badge repeated, the criterion/ideal
  * text, the answer with every quote pulled out into its own
  * verified/unverified blockquote (see renderResultTextHtml() above),
- * and the sources retrieved for that attribute's batch.
+ * a separately-tagged rationale in its own "pop" block when present
+ * (see renderRationaleHtml() above), and the sources retrieved for
+ * that attribute's batch.
  *
- * @param {Array<{sources?: Array<{sourceFile: string, chunkIndex: number}>, records?: Array<{name: string, proposal: string, resultText: string, category: string}>, batchIndex: number, totalBatches?: number, promptTokens?: number, answerTokens?: number, doneReason?: string}>} batches
+ * @param {Array<{sources?: Array<{sourceFile: string, chunkIndex: number}>, records?: Array<{name: string, proposal: string, resultText: string, category: string, rationaleText?: string}>, batchIndex: number, totalBatches?: number, promptTokens?: number, answerTokens?: number, doneReason?: string}>} batches
  * @param {{workspaceId?: string, excludedDocuments?: string[], rubricLabel?: string, topicLabel?: string|null, question?: string, chatModel?: string, topK?: number, temperature?: number, repeatPenalty?: number, maxTokens?: number, numCtx?: number, think?: boolean, attributesPerCall?: number, elapsedMs?: number, appName?: string}} meta
  *   `rubricLabel`, when set, renders its own "Compared against rubric"
  *   row — used by the Best Practices Comparison tab's "compare against
@@ -483,11 +505,13 @@ function buildAttributeResultsHtml(batches, meta) {
     const sources = r.sourceRefs.length
       ? `<p class="sources"><strong>Sources:</strong> ${r.sourceRefs.map((s) => `<span class="chip">${s}</span>`).join(' ')}</p>`
       : '';
+    const rationale = renderRationaleHtml(r.rationaleText);
     return `
     <article class="attribute" id="attr-${i}">
       <h3>${escapeHtml(r.name)} <span class="badge ${cls}">${escapeHtml(label)}</span></h3>
       <p class="proposal"><strong>Criterion / ideal:</strong> ${escapeHtml(r.proposal)}</p>
       <div class="result-text">${renderResultTextHtml(r.resultText)}</div>
+      ${rationale}
       ${sources}
       ${batchLine}
     </article>`;
@@ -507,6 +531,12 @@ function buildAttributeResultsHtml(batches, meta) {
     --warn: #b45309; --warn-bg: #fffbeb;
     --bad: #b91c1c; --bad-bg: #fef2f2;
     --info: #1d4ed8; --info-bg: #eff6ff;
+    /* Same accent blue the live app's #question/#idealTopic fields and
+       .rationale-pop in style.css use -- kept as its own pair here
+       (rather than reusing --info above) since --info already carries
+       its own meaning in this report (the "Unverified match" badge) and
+       a rationale is supporting detail, not a verdict signal. */
+    --accent: #3b82f6; --accent-bg: #eff6ff;
   }
   body { font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1.25rem; color: #18181b; line-height: 1.5; }
   h1 { margin-bottom: 0.25rem; }
@@ -536,6 +566,14 @@ function buildAttributeResultsHtml(batches, meta) {
   blockquote.quote-block footer { margin-top: 0.3rem; font-size: 0.85em; color: var(--muted); }
   blockquote.quote-block.quote-verified footer { color: var(--ok); }
   blockquote.quote-block.quote-unverified footer { color: var(--bad); }
+  /* Rationale "pop" block -- the report-side equivalent of style.css's
+     on-screen .rationale-pop (see renderRationaleHtml() above and
+     renderAttributeResults() in script.js for the on-screen half of
+     this same feature). Same accent-blue "supporting detail, not a
+     verdict" treatment, so the two never visually disagree about what
+     a rationale means. */
+  .rationale-pop { margin: 0.75rem 0; padding: 0.5rem 0.9rem; border-left: 3px solid var(--accent); background: var(--accent-bg); border-radius: 0 6px 6px 0; font-size: 0.95em; }
+  .rationale-pop-label { display: block; font-size: 0.78em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); margin-bottom: 0.25rem; }
   .sources { font-size: 0.9em; }
   .chip { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.55rem; margin: 0.1rem; font-size: 0.85em; }
   .batch-line { font-size: 0.85em; color: var(--muted); }
@@ -595,6 +633,7 @@ if (typeof module !== 'undefined' && module.exports) {
     formatBatchSummary,
     summarizeTokenBudget,
     renderResultTextHtml,
+    renderRationaleHtml,
     formatSettingsChips,
     buildAttributeResultsHtml,
   };

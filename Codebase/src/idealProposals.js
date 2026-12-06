@@ -190,6 +190,34 @@ function getTopic(id) {
 }
 
 /**
+ * Resolves and returns just the DEFAULT comparison instruction — the
+ * text a topic falls back to when it doesn't set its own
+ * `compareInstruction` — without needing a topic id at all. Same
+ * bottom two levels of getTopic()'s own three-level fallback chain
+ * (see that function's doc comment): idealProposals.json's file-level
+ * `defaultCompareInstruction` if it's set, else
+ * HARDCODED_FALLBACK_COMPARE_INSTRUCTION as the last resort.
+ * Deliberately never looks at any one topic's own override — that's
+ * the whole point of calling this "the default" rather than "the
+ * effective instruction for topic X."
+ *
+ * Added for the Rubric Control editor's "view default comparison
+ * instruction" disclosure (see GET /rubric/default-compare-instruction
+ * in index.js, and the matching UI in script.js/index.html) — before
+ * this existed, a person deciding whether a topic needed its own
+ * override had no way to see what it would fall back to without
+ * reading idealProposals.json/this source file directly. Equally
+ * useful on its own merits any time code needs "the shared default"
+ * specifically, without the overhead of loading a topic that doesn't
+ * exist just to read its resolved compareInstruction.
+ * @returns {string}
+ */
+function getDefaultCompareInstruction() {
+  const data = loadTopics();
+  return resolveInstructionText(data.defaultCompareInstruction) || HARDCODED_FALLBACK_COMPARE_INSTRUCTION;
+}
+
+/**
  * Turns one topic into the actual text folded into the question for a
  * comparison query — this is "approach 1" from README.md's "Comparing
  * against an ideal proposal" section: the result of this function
@@ -629,6 +657,7 @@ module.exports = {
   saveTopics,
   listTopicSummaries,
   getTopic,
+  getDefaultCompareInstruction,
   composeComparisonQuestion,
   composeRetrievalQuery,
   batchAttributes,

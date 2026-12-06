@@ -387,22 +387,55 @@ function splitByAttributeNames(text, attributes) {
   return segments;
 }
 
+// A newer, unambiguous alternative to the whole three-tier guessing
+// strategy above: an updated compare instruction can ask the model to
+// wrap its verdict in literal <verdict>...</verdict> tags instead of
+// just writing the bare word somewhere in its prose. extractCategoryAndResult()
+// below tries this FIRST and only falls back to findBestCategoryMatch()'s
+// heuristics when no tag is present, so a rubric topic/instruction that
+// hasn't been updated to use tags yet keeps working exactly as before.
+// Lazy-matches up to the FIRST literal closing tag rather than
+// restricting the inner character class, so a stray "<" inside the
+// verdict word itself (not expected in practice, but cheap to
+// tolerate) can't break the match.
+const VERDICT_TAG_RE = /<verdict>([\s\S]*?)<\/verdict>/i;
+
+// The same newer, tag-based idea, for the optional rationale a compare
+// instruction can ask the model to write (typically only for FALLS
+// SHORT/EXCEEDS verdicts). Extracted and stripped out of an attribute's
+// segment inside extractCategoryAndResult() below BEFORE
+// spliceVerifiedQuotes() (see parseComparisonAnswer()) ever runs on the
+// remaining resultText -- specifically so that function's own
+// deliberate "discard everything after the last verified quote" rule
+// (there to cut off a weaker model's post-answer rambling -- see its
+// own doc comment) can never also discard a rationale the model was
+// asked to write at the very end of its answer, which is exactly the
+// bug this tag was introduced to fix. Matched and removed independently
+// of VERDICT_TAG_RE above -- a segment could in principle carry one tag
+// without the other -- rather than requiring both together.
+const RATIONALE_TAG_RE = /<rationale>([\s\S]*?)<\/rationale>/i;
+
 /**
- * Pulls the category word and the reasoning text out of one
- * attribute's segment. Strips a leading repeat of the attribute's own
- * name (and any bullet/dash marker in front of it, plus a trailing
- * quote mark if the model wrapped that repeated name in quotes) first,
- * so neither leaks into `resultText`.
+ * Pulls the category word, the reasoning text, and (when present) a
+ * separately-tagged rationale out of one attribute's segment. Strips a
+ * leading repeat of the attribute's own name (and any bullet/dash
+ * marker in front of it, plus a trailing quote mark if the model
+ * wrapped that repeated name in quotes) first, so neither leaks into
+ * `resultText`.
  *
  * @param {string|null} segment
  * @param {string} attributeName
- * @returns {{category: string, resultText: string}} `category` is one
- *   of "Exceeds"/"Matches"/"Falls short"/"Not addressed", or '' if no
- *   category word could be found at all (treat as unparsed, not as a
- *   real answer of "no category").
+ * @returns {{category: string, resultText: string, rationaleText: string}}
+ *   `category` is one of "Exceeds"/"Matches"/"Falls short"/"Not
+ *   addressed", or '' if no category word could be found at all (treat
+ *   as unparsed, not as a real answer of "no category"). `rationaleText`
+ *   is '' whenever the segment carried no <rationale> tag -- this never
+ *   falls back to scraping prose for it, unlike `category`'s three-tier
+ *   heuristic, since a rationale has no reliable un-tagged shape to look
+ *   for in the first place.
  */
 function extractCategoryAndResult(segment, attributeName) {
-  if (!segment) return { category: '', resultText: '' };
+  if (!segment) return { category: '', resultText: '', rationaleText: '' };
 
   let text = segment.replace(/^[\s\-*•]+/, '').replace(/^\d+[.)]\s*/, '');
   // A repeated name counts as a leading label even with one opening
@@ -448,14 +481,6 @@ function extractCategoryAndResult(segment, attributeName) {
   // opening quote), not merely present somewhere in the text.
   text = text.replace(/^[\s:\-–—"”]+/, '');
 
-  // See findBestCategoryMatch()'s own doc comment for the three-tier
-  // strategy this now runs (an explicit "Verdict:" label, then a
-  // standalone verdict line, then -- only as a last resort -- the
-  // latest bare occurrence of a category word anywhere in the text)
-  // and the real misgrading it replaces a simpler, buggier check to
-  // fix.
-  const best = findBestCategoryMatch(text);
-
   // A multi-attribute batch's segment is sliced right up to (but not
   // including) the next attribute's name — see splitByAttributeNames()
   // above — which leaves that next entry's own leading bullet marker
@@ -465,8 +490,40 @@ function extractCategoryAndResult(segment, attributeName) {
   // that's actually part of this segment's own text.
   const stripTrailingBulletArtifact = (s) => s.replace(/[\s\-*•]+$/, '').trim();
 
+  // <rationale>/<verdict> tags (see their own doc comments above) are
+  // pulled out and stripped from `text` FIRST, before any of the
+  // heuristic category-finding below (or spliceVerifiedQuotes() back in
+  // parseComparisonAnswer()) ever sees this segment, so neither can be
+  // confused by or accidentally swallow either tag's content.
+  let rationaleText = '';
+  const rationaleTagMatch = text.match(RATIONALE_TAG_RE);
+  if (rationaleTagMatch) {
+    rationaleText = rationaleTagMatch[1].trim();
+    text = text.slice(0, rationaleTagMatch.index) + text.slice(rationaleTagMatch.index + rationaleTagMatch[0].length);
+  }
+
+  const verdictTagMatch = text.match(VERDICT_TAG_RE);
+  if (verdictTagMatch) {
+    // A well-formed <verdict> tag is authoritative -- unlike a bare
+    // category word found somewhere in free prose, there's no
+    // ambiguity left to resolve, so this skips findBestCategoryMatch()'s
+    // whole three-tier guessing strategy below entirely for this
+    // attribute.
+    const tagLabel = (CATEGORY_PATTERNS.find((c) => c.re.test(verdictTagMatch[1])) || {}).label || '';
+    text = text.slice(0, verdictTagMatch.index) + text.slice(verdictTagMatch.index + verdictTagMatch[0].length);
+    return { category: tagLabel, resultText: stripTrailingBulletArtifact(text), rationaleText };
+  }
+
+  // See findBestCategoryMatch()'s own doc comment for the three-tier
+  // strategy this now runs (an explicit "Verdict:" label, then a
+  // standalone verdict line, then -- only as a last resort -- the
+  // latest bare occurrence of a category word anywhere in the text)
+  // and the real misgrading it replaces a simpler, buggier check to
+  // fix. Only reached when no <verdict> tag was found above.
+  const best = findBestCategoryMatch(text);
+
   if (!best) {
-    return { category: '', resultText: stripTrailingBulletArtifact(text) };
+    return { category: '', resultText: stripTrailingBulletArtifact(text), rationaleText };
   }
 
   // Whether to treat the category word as a clean "Category: reason"
@@ -496,7 +553,7 @@ function extractCategoryAndResult(segment, attributeName) {
     resultText = stripTrailingBulletArtifact(text);
   }
 
-  return { category: best.label, resultText };
+  return { category: best.label, resultText, rationaleText };
 }
 
 /**
@@ -1210,6 +1267,24 @@ function chunkContainsOrderedPieces(haystack, pieces) {
  *    toward KEEPING the punctuation rather than stripping it — the
  *    same safe-by-default direction as the digit exception itself.
  *
+ *    That same digit exception reopens exactly the smart-quote gap
+ *    point 3 above otherwise closes, for the one case where the
+ *    typographic character sits directly against a digit — e.g. a
+ *    measurement like "50’ width" (curly apostrophe, as a PDF
+ *    commonly has it) vs. a model's own "50' width" (plain ASCII, as
+ *    a model always writes it): both survive this step un-stripped
+ *    (protected by the digit exception above), but as two genuinely
+ *    different characters, so they still failed to match each other
+ *    even though neither one gets removed. Fixed by canonicalizing
+ *    typographic apostrophe/quote/prime variants (’‘ʼ´′ -> '; “”″ -> ")
+ *    to their plain ASCII equivalents BEFORE the digit-aware stripping
+ *    runs, so whichever form a digit-adjacent mark survives as, both
+ *    sides of any comparison have already reduced it to the same one
+ *    canonical character — this doesn't touch the digit exception's
+ *    own protection for actually-meaningful digit-adjacent punctuation
+ *    (the "$2,800" vs "$28.00" case above), only the STYLE of a quote
+ *    mark that happens to sit next to a number.
+ *
  * Known false-positive risk, accepted deliberately for 1 and 3 (same
  * tradeoff class as looksLikeContinuation() in structuredText.js):
  * because whitespace and most punctuation no longer mark a boundary at
@@ -1226,6 +1301,15 @@ function normalizeForQuoteMatch(s) {
   return String(s || '')
     .toLowerCase()
     .replace(/\[context:[^\]\n]*\]/g, '')
+    // Typographic apostrophe/quote/prime variants -> plain ASCII,
+    // BEFORE the digit-aware stripping below -- see this function's
+    // own doc comment above for exactly why this has to run first
+    // (the digit exception otherwise lets a curly and a straight
+    // version of the same mark survive as two different characters
+    // whenever one sits right next to a digit, e.g. a measurement
+    // like "50' width").
+    .replace(/[‘’ʼ´′]/g, "'")
+    .replace(/[“”″]/g, '"')
     .replace(/(?<!\d)[\p{P}\p{S}](?!\d)/gu, '')
     .replace(/\s+/g, '');
 }
@@ -1311,6 +1395,61 @@ function hasVerifiedQuote(text, matches) {
 }
 
 /**
+ * A second, more permissive fallback check for parseComparisonAnswer()'s
+ * "Matches" -> "Unverified match" downgrade, tried only once
+ * hasVerifiedQuote() above has already found nothing: scans EVERY
+ * double/curly-quoted span in `text` on its own, regardless of whether
+ * a citation (a "Quote:" label, or a trailing [file, chunk N]/
+ * (Source: file, chunk N)) follows it at all, and checks each one
+ * directly against `matches` via resolveCitation().
+ *
+ * This exists because compareInstruction asks the model to cite each
+ * quoted phrase individually, but a model isn't always disciplined
+ * about actually doing that for every quote in a long, multi-bullet
+ * answer -- observed case: half a dozen short, genuinely verbatim
+ * quotes, none carrying its own citation, with the whole batch's
+ * retrieved chunks only ever listed once at the very end (the
+ * aggregate Sources chips, built from `batch.sources`, which has
+ * nothing to do with parsing the model's own prose at all). Without
+ * this, hasVerifiedQuote() has no candidate to even attempt checking
+ * in that shape -- extractQuotesAndCitations() requires a citation
+ * attempt right next to a quote before it registers as a candidate at
+ * all -- so a "Matches" verdict backed by real, verbatim evidence gets
+ * needlessly downgraded for what is really a citation-formatting lapse,
+ * not an evidence-quality one. Deliberately NOT folded into
+ * extractQuotesAndCitations()/hasVerifiedQuote() themselves, and never
+ * fed into spliceVerifiedQuotes()/renderQuoteMatch() -- the ✓/⚠
+ * markup spliced into displayed resultText still only ever marks up a
+ * quote that came with its own citation attempt, so that meaning is
+ * unchanged; this function only ever feeds the one yes/no "does this
+ * verdict deserve to stay Matches" decision.
+ *
+ * Same "even one is enough" standard as hasVerifiedQuote() -- a single
+ * quote that checks out is treated as sufficient evidence for the
+ * whole verdict, regardless of how many neighboring quotes in the same
+ * answer go unverified.
+ *
+ * @param {string} text - an attribute's isolated, pre-splice segment text
+ * @param {Array<{sourceFile: string, chunkIndex: number, text: string}>} [matches]
+ *   this batch's own retrieved chunks. Omitting this (or passing an
+ *   empty array) always returns false, same as resolveCitation() itself
+ *   treats a missing `matches`.
+ * @returns {boolean}
+ */
+function hasAnyVerbatimQuote(text, matches) {
+  if (!matches || matches.length === 0) return false;
+  const quoteRe = /["“]([^"”]+)["”]/g;
+  let m;
+  while ((m = quoteRe.exec(text))) {
+    const quote = m[1].trim();
+    if (!isSubstantialPiece(quote)) continue;
+    const resolved = resolveCitation(quote, matches);
+    if (resolved && resolved.verified) return true;
+  }
+  return false;
+}
+
+/**
  * Parses one batch's chat answer into a structured record per
  * attribute in that batch — the input to both the on-screen
  * per-attribute table and the CSV export in the browser UI. Always
@@ -1344,7 +1483,14 @@ function hasVerifiedQuote(text, matches) {
  *   omit to still extract and display a quote/citation without
  *   verifying it (e.g. in an isolated unit test with no real matches
  *   to check against) — the ✓/⚠ suffix is simply left off in that case.
- * @returns {Array<{name: string, proposal: string, resultText: string, category: string}>}
+ * `rationaleText` is '' unless the attribute's own segment carried an
+ * explicit <rationale>...</rationale> tag (see RATIONALE_TAG_RE and
+ * extractCategoryAndResult() above) -- a plain-prose rationale with no
+ * tag is not extracted separately and simply stays wherever it already
+ * sits inside `resultText` (or gets discarded by spliceVerifiedQuotes()'s
+ * existing trailing-rambling rule, exactly as before this field existed).
+ *
+ * @returns {Array<{name: string, proposal: string, resultText: string, category: string, rationaleText: string}>}
  */
 function parseComparisonAnswer(answerText, attributes, matches) {
   const text = answerText || '';
@@ -1368,7 +1514,7 @@ function parseComparisonAnswer(answerText, attributes, matches) {
   }
 
   return attributes.map((attr, i) => {
-    let { category, resultText } = extractCategoryAndResult(segments[i], attr.name);
+    let { category, resultText, rationaleText } = extractCategoryAndResult(segments[i], attr.name);
     if (!category && !resultText.trim()) {
       // Nothing could be isolated or categorized for this attribute at
       // all (segments[i] was null and there was no whole-text fallback
@@ -1388,7 +1534,14 @@ function parseComparisonAnswer(answerText, attributes, matches) {
     // hasVerifiedQuote()'s own extractQuotesAndCitations() call can no
     // longer parse back out). "Exceeds" is deliberately left alone —
     // see VERDICT_ORDER's doc comment below.
-    if (category === 'Matches' && !hasVerifiedQuote(resultText, matches)) {
+    // See hasAnyVerbatimQuote()'s own doc comment above for why this
+    // fallback exists: hasVerifiedQuote() only ever looks at quotes
+    // the model bothered to cite individually, and a model doesn't
+    // always do that for every quote in a long answer. Only tried once
+    // hasVerifiedQuote() has already come up empty -- a real citation
+    // attempt (verified or not) is always the stronger signal when one
+    // exists at all.
+    if (category === 'Matches' && !hasVerifiedQuote(resultText, matches) && !hasAnyVerbatimQuote(resultText, matches)) {
       category = 'Unverified match';
     }
 
@@ -1409,6 +1562,7 @@ function parseComparisonAnswer(answerText, attributes, matches) {
       proposal: attr.proposal,
       resultText: finalResultText,
       category,
+      rationaleText,
     };
   });
 }
@@ -1545,6 +1699,7 @@ module.exports = {
   resolveCitation,
   normalizeForQuoteMatch,
   hasVerifiedQuote,
+  hasAnyVerbatimQuote,
   splitQuoteOnEllipsis,
   VERDICT_ORDER,
   verdictRank,

@@ -29,7 +29,7 @@ const { listDocuments, getChunk, listChunksForDocument, deleteDocument } = requi
 const { hybridSearch, hybridSearchPerDocument } = require('./src/hybridSearch');
 const { embedDocumentIntoWorkspace, rebuildWorkspaceIndex } = require('./src/embedPipeline');
 const { isValidWorkspaceId, listWorkspaces, ensureUploadsDir, deleteWorkspace } = require('./src/workspace');
-const { loadTopics, saveTopics, listTopicSummaries, getTopic, composeComparisonQuestion, composeRetrievalQuery, batchAttributes, getIncludedAttributes, buildRubricMatches, resolveInstructionText, HARDCODED_FALLBACK_COMPARE_INSTRUCTION } = require('./src/idealProposals');
+const { loadTopics, saveTopics, listTopicSummaries, getTopic, getDefaultCompareInstruction, composeComparisonQuestion, composeRetrievalQuery, batchAttributes, getIncludedAttributes, buildRubricMatches, resolveInstructionText, HARDCODED_FALLBACK_COMPARE_INSTRUCTION } = require('./src/idealProposals');
 const { loadBestPracticeAttributes } = require('./src/bestPractices');
 const { filterBestPracticeAttributes, listDistinctHazards, listDistinctStates } = require('./src/bestPracticesFilter');
 const { parseComparisonAnswer, RETRY_TRIGGER_VERDICTS, mergeRetryRecord, verdictRank, verifyQuotesInPlace } = require('./src/responseParser');
@@ -489,6 +489,37 @@ app.get('/models/info', async (req, res) => {
 app.get('/ideal-proposals', (req, res) => {
   try {
     res.json({ topics: listTopicSummaries() });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /ideal-proposals/default-compare-instruction
+ *
+ * The resolved DEFAULT comparison instruction -- idealProposals.json's
+ * file-level `defaultCompareInstruction` if it sets one, else
+ * HARDCODED_FALLBACK_COMPARE_INSTRUCTION -- see
+ * getDefaultCompareInstruction() in src/idealProposals.js for the exact
+ * two-level fallback (deliberately never a topic's own override; this
+ * is "the default," not "the effective instruction for topic X").
+ * Lets the Rubric Control editor show what a topic falls back to when
+ * its own "Comparison instruction (optional)" field is left blank, so
+ * someone editing a topic can actually see the default before deciding
+ * whether this one needs its own override -- see
+ * initRubricDefaultCompareInstruction() in script.js for the client
+ * side of this.
+ *
+ * Registered here, BEFORE GET /ideal-proposals/:topicId below, so this
+ * literal path is matched first -- :topicId's own isValidTopicId()
+ * check would otherwise happily accept "default-compare-instruction"
+ * as a (nonexistent) topic id, and Express would never reach this
+ * route at all.
+ */
+app.get('/ideal-proposals/default-compare-instruction', (req, res) => {
+  try {
+    res.json({ instruction: getDefaultCompareInstruction() });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
