@@ -12,18 +12,57 @@
  * workspace.js for how that path is resolved and validated) — there's
  * no longer a single shared store, so a Massachusetts workspace and a
  * Vermont workspace can never bleed into each other's search results.
+ *
+ * INTEGRITY: loadStore() below verifies every record it reads against
+ * a keyed-HMAC manifest (workspaces/<id>/store.integrity.json, see
+ * src/storeIntegrity.js) before returning anything, and throws if a
+ * chunk's sourceFile/chunkIndex/text/vector doesn't match what was
+ * recorded at the last legitimate write — i.e. the file was edited
+ * outside this application. saveStore() below regenerates that
+ * manifest on every write, so every legitimate change (import,
+ * delete, rebuild — anything that goes through saveStore()) always,
+ * automatically, re-earns a valid manifest with no separate step. The
+ * one deliberate exception is loadStoreRaw(), used only by the
+ * one-time baseline step for data that predates this feature — see
+ * its own doc comment below and baselineWorkspace() in
+ * storeIntegrity.js.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { storePath, ensureWorkspaceDir, uploadsDir } = require('./workspace');
 const { normalizeForQuoteMatch } = require('./responseParser');
+const { verifyAgainstManifest, writeManifestForRecords } = require('./storeIntegrity');
 
 /**
  * @param {string} workspaceId
  * @returns {Array<{id: string, sourceFile: string, chunkIndex: number, text: string, vector: number[]}>}
  */
 function loadStore(workspaceId) {
+  const p = storePath(workspaceId);
+  const records = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : [];
+  // Throws (IntegrityError / IntegrityConfigError) rather than
+  // returning a boolean — every caller of loadStore() in this app
+  // already propagates a thrown error up to an index.js route's own
+  // try/catch (there's no caller anywhere that swallows exceptions
+  // from here), so a throw is what actually blocks the request, per
+  // the explicit decision to block rather than warn on a failed check.
+  verifyAgainstManifest(workspaceId, records);
+  return records;
+}
+
+/**
+ * Reads store.json's CURRENT contents with NO integrity verification.
+ * This exists for exactly one purpose: the one-time baseline step
+ * (see baselineWorkspace() in storeIntegrity.js, used by POST
+ * /workspaces/:workspaceId/baseline-integrity in index.js), which by
+ * definition has nothing to verify against yet — baselining IS the
+ * act of deciding to trust what's here right now. Every other caller
+ * in this app should use loadStore() above, never this.
+ * @param {string} workspaceId
+ * @returns {Array<object>}
+ */
+function loadStoreRaw(workspaceId) {
   const p = storePath(workspaceId);
   if (!fs.existsSync(p)) return [];
   return JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -32,6 +71,13 @@ function loadStore(workspaceId) {
 function saveStore(workspaceId, records) {
   ensureWorkspaceDir(workspaceId);
   fs.writeFileSync(storePath(workspaceId), JSON.stringify(records));
+  // Regenerates the integrity manifest fresh for exactly what was
+  // just written — see the module doc comment above. This single call
+  // is what covers appendRecords(), deleteDocument(), and
+  // rebuildWorkspaceIndex() (embedPipeline.js) all at once, since
+  // every one of them ultimately writes through this function; none
+  // of those callers need their own separate manifest-writing logic.
+  writeManifestForRecords(workspaceId, records);
 }
 
 /** Appends new records to a workspace's store and persists it. */
@@ -257,4 +303,4 @@ function deleteDocument(workspaceId, sourceFile) {
   };
 }
 
-module.exports = { loadStore, saveStore, appendRecords, cosineSimilarity, search, listDocuments, getChunk, listChunksForDocument, deleteDocument };
+module.exports = { loadStore, loadStoreRaw, saveStore, appendRecords, cosineSimilarity, search, listDocuments, getChunk, listChunksForDocument, deleteDocument };

@@ -25,7 +25,8 @@ const fs = require('fs');
 const { extractText, SUPPORTED_EXTENSIONS } = require('./src/extract');
 const { chunkText } = require('./src/chunker');
 const { embed, chat, listModels, getModelInfo } = require('./src/ollamaClient');
-const { listDocuments, getChunk, listChunksForDocument, deleteDocument } = require('./src/store');
+const { listDocuments, getChunk, listChunksForDocument, deleteDocument, loadStoreRaw } = require('./src/store');
+const { baselineWorkspace, IntegrityError, IntegrityConfigError } = require('./src/storeIntegrity');
 const { hybridSearch, hybridSearchPerDocument } = require('./src/hybridSearch');
 const { embedDocumentIntoWorkspace, rebuildWorkspaceIndex } = require('./src/embedPipeline');
 const { isValidWorkspaceId, listWorkspaces, ensureUploadsDir, deleteWorkspace } = require('./src/workspace');
@@ -61,6 +62,48 @@ const { isValidEmailAddress } = require('./public/validation.js');
 // route no longer computes or sends it.
 
 const app = express();
+
+/**
+ * Logs a dedicated, easy-to-find Logs-tab entry for a tamper-detected
+ * failure, on top of whatever error handling a route already does for
+ * any other kind of error — see the "log failures prominently, as
+ * warnings, naming which document/file failed and who ran it" design
+ * this feature was built around (src/storeIntegrity.js). A no-op
+ * (returns false, logs nothing) for any other error, so every call
+ * site below can call this unconditionally from its catch block
+ * without first checking the error type itself.
+ *
+ * Deliberately separate from — and in addition to — whatever generic
+ * error handling/response a route already does for err.message: a
+ * caller sees the SAME clear error either way (loadStore() already
+ * throws a descriptive IntegrityError — see storeIntegrity.js), this
+ * only adds the extra, prominent Logs-tab entry the user specifically
+ * asked for on top of that.
+ */
+function logIntegrityFailureIfApplicable(req, workspaceId, err) {
+  if (!(err instanceof IntegrityError)) return false;
+  logAction({ req, type: 'storeIntegrityFailure', workspaceId, success: false, error: err.message, details: err.details });
+  return true;
+}
+
+/**
+ * A short, stable, machine-readable code for an error the UI can act
+ * on specifically -- added alongside the plain `error` message on
+ * every response below that already calls
+ * logIntegrityFailureIfApplicable() for the same error, so the two
+ * travel together. Lets the client (see classifyDocumentsLoadError()
+ * in public/script.js) branch on a stable code instead of matching
+ * error message text, which would otherwise be fragile against any
+ * future wording change in storeIntegrity.js. Returns undefined for
+ * anything else, which JSON.stringify simply omits -- every existing
+ * response shape is unchanged for a caller that doesn't know about
+ * this field yet.
+ */
+function errorCodeFor(err) {
+  if (err instanceof IntegrityConfigError) return 'integrity_config_error';
+  if (err instanceof IntegrityError) return 'integrity_failure';
+  return undefined;
+}
 
 // Mounted first, ahead of everything else — including express.static
 // below — so nothing in the app (the UI's own HTML/JS/CSS included) is
@@ -922,7 +965,8 @@ app.get('/workspaces/:workspaceId/documents', (req, res) => {
     res.json({ workspaceId, documents, totalChunks });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
+    res.status(500).json({ error: err.message, code: errorCodeFor(err) });
   }
 });
 
@@ -1040,7 +1084,8 @@ app.get('/workspaces/:workspaceId/chunks/:chunkId', (req, res) => {
     res.json(chunk);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
+    res.status(500).json({ error: err.message, code: errorCodeFor(err) });
   }
 });
 
@@ -1067,7 +1112,7 @@ app.get('/workspaces/:workspaceId/chunks/:chunkId', (req, res) => {
  * empty `chunks` array, same "read-only summary, no such thing as a
  * 404 for an empty result" philosophy as GET .../documents above.
  *
- * Accepts an optional `?filter=` query parameter: when non-empty, only
+ * Accepts an optional `filter=` query parameter: when non-empty, only
  * chunks whose text contains that string are returned (same
  * case-insensitive, whitespace-blind matching already used for quote
  * verification — see normalizeForQuoteMatch() in responseParser.js and
@@ -1085,7 +1130,8 @@ app.get('/workspaces/:workspaceId/documents/:sourceFile/chunks', (req, res) => {
     res.json({ workspaceId, sourceFile, chunks });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
+    res.status(500).json({ error: err.message, code: errorCodeFor(err) });
   }
 });
 
@@ -1121,8 +1167,9 @@ app.delete('/workspaces/:workspaceId/documents/:sourceFile', lockGate, (req, res
     res.json({ workspaceId, sourceFile, ...result });
   } catch (err) {
     console.error(err);
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
     logAction({ req, type: 'documentDelete', workspaceId, success: false, error: err.message, details: { sourceFile } });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.message, code: errorCodeFor(err) });
   }
 });
 
@@ -1140,6 +1187,10 @@ app.delete('/workspaces/:workspaceId/documents/:sourceFile', lockGate, (req, res
  * time. See deleteWorkspace() in workspace.js for why this doesn't
  * need that route's per-file path-containment checks — deleting the
  * whole directory tree in one recursive call can't reach outside it.
+ * It also removes workspaces/<id>/store.integrity.json along with
+ * everything else, since that's just one more file inside the
+ * workspace directory this recursively deletes — no special handling
+ * needed here for it.
  *
  * Like the per-document delete, this only ever removes files this app
  * itself owns (workspaces/<id>/uploads/) — any document that was
@@ -1166,21 +1217,79 @@ app.delete('/workspaces/:workspaceId', lockGate, (req, res) => {
 });
 
 /**
+ * POST /workspaces/:workspaceId/baseline-integrity
+ *
+ * One-time setup step for a workspace whose store.json predates the
+ * integrity check added in src/storeIntegrity.js (or any workspace
+ * that otherwise has no manifest yet): computes and stores a
+ * keyed-HMAC fingerprint for every chunk currently in store.json AS IT
+ * CURRENTLY STANDS — there's nothing to verify against yet, so this
+ * trusts whatever's there right now. Sanity-check the workspace
+ * yourself first — do its store.json/uploads/ file modification times
+ * roughly match when you actually imported these documents? — since
+ * baselining an already-tampered store.json simply vouches for the
+ * tampered version from that point on. See storeIntegrity.js and
+ * README.md.
+ *
+ * A brand-new workspace never needs this: its very first embedded
+ * document writes a manifest automatically (every saveStore() call
+ * does — see src/store.js), so this route only matters for workspaces
+ * that already had a store.json before this feature was deployed. For
+ * baselining every such workspace in one pass, see
+ * scripts/baseline-all-workspaces.js instead of calling this once per
+ * workspace by hand.
+ *
+ * Refuses (409) if this workspace already has a baseline — see
+ * baselineWorkspace()'s own doc comment in src/storeIntegrity.js for
+ * why, and what to do instead (a full index rebuild) if you
+ * deliberately want to re-baseline from scratch.
+ *
+ * Deliberately uses loadStoreRaw(), not loadStore() — the normal,
+ * verifying read would throw its own "no baseline" error before this
+ * route ever got a chance to create one.
+ */
+app.post('/workspaces/:workspaceId/baseline-integrity', lockGate, (req, res) => {
+  const { workspaceId } = req.params;
+  const wsErr = workspaceIdError(workspaceId);
+  if (wsErr) return res.status(400).json({ error: wsErr });
+
+  try {
+    const records = loadStoreRaw(workspaceId);
+    const result = baselineWorkspace(workspaceId, records);
+    logAction({ req, type: 'integrityBaseline', workspaceId, success: true, details: result });
+    res.json(result);
+  } catch (err) {
+    console.error(err);
+    logAction({ req, type: 'integrityBaseline', workspaceId, success: false, error: err.message });
+    if (err instanceof IntegrityError) return res.status(409).json({ error: err.message });
+    if (err instanceof IntegrityConfigError) return res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * POST /workspaces/:workspaceId/rebuild-index
  * Body (all optional): { "embedModel": "...", "maxWords": 300, "overlapWords": 40 }
  *
  * Rebuilds store.json from scratch, based solely on whatever files are
  * actually sitting in workspaces/<id>/uploads/ right now — the
  * recovery path for "store.json is missing, corrupted, or I just don't
- * trust it still matches what's really here." See
- * rebuildWorkspaceIndex() in embedPipeline.js for the full reasoning,
- * and in particular two real limitations worth knowing before relying
- * on this: it can only recover documents that were UPLOADED through
- * this app (not ones embedded from an arbitrary server path via POST
- * /embed — those are simply gone once store.json is), and a recovered
- * document's name is reconstructed from its sanitized on-disk
- * filename, which may not exactly match how it displayed before if the
- * original name had spaces or punctuation.
+ * trust that it still matches what's really here" — including a
+ * workspace whose integrity check is failing: this route never calls
+ * loadStore() (it reads uploads/ directly), so it stays available as
+ * the recovery tool even when a workspace is currently blocked from
+ * every other operation. See rebuildWorkspaceIndex() in
+ * embedPipeline.js for the full reasoning, and in particular two real
+ * limitations worth knowing before relying on this: it can only
+ * recover documents that were UPLOADED through this app (not ones
+ * embedded from an arbitrary server path via POST /embed — those are
+ * simply gone once store.json is), and a recovered document's name is
+ * reconstructed from its sanitized on-disk filename, which may not
+ * exactly match how it displayed before if the original name had
+ * spaces or punctuation. Since rebuildWorkspaceIndex() ultimately
+ * calls saveStore() once at the end, a successful rebuild also writes
+ * a brand new integrity manifest for the rebuilt contents — no
+ * separate baseline step needed afterward.
  *
  * Like /workspaces/:id/upload-and-embed, this can take a while (every
  * file gets fully re-embedded from scratch) so the response is
@@ -1350,6 +1459,7 @@ app.post('/embed', lockGate, async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error(err);
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
     logAction({ req, type: 'documentEmbed', workspaceId, success: false, error: err.message, details: { filePath } });
     res.status(500).json({ error: err.message });
   }
@@ -1483,8 +1593,9 @@ app.post('/workspaces/:workspaceId/upload-and-embed', lockGate, (req, res) => {
       send({ type: 'done', ...result, originalName: req.file.originalname });
     } catch (err) {
       console.error(err);
+      logIntegrityFailureIfApplicable(req, workspaceId, err);
       logAction({ req, type: 'documentUpload', workspaceId, success: false, error: err.message, details: { sourceFile: path.basename(req.file.originalname) } });
-      send({ type: 'error', error: err.message });
+      send({ type: 'error', error: err.message, code: errorCodeFor(err) });
     } finally {
       res.end();
     }
@@ -1516,6 +1627,14 @@ app.post('/workspaces/:workspaceId/upload-and-embed', lockGate, (req, res) => {
  * vector search, keyword search, or both surfaced it), so you can see
  * exactly what grounded the answer rather than trusting the model's
  * prose to mention it.
+ *
+ * Every chunk this route (or /query/stream below) retrieves goes
+ * through hybridSearch() -> loadStore() in src/store.js, which now
+ * verifies that chunk's keyed-HMAC fingerprint before returning it —
+ * see src/storeIntegrity.js. A tampered or unbaselined workspace
+ * throws there, which this route's existing catch block below
+ * surfaces as a 500 with a clear message (and, via
+ * logIntegrityFailureIfApplicable(), a dedicated Logs-tab entry).
  */
 /**
  * Builds the system+user messages array for a RAG answer, shared by
@@ -1975,7 +2094,9 @@ app.post('/query', lockGate, async (req, res) => {
   // happening. Resolved once, up front, since (unlike a real
   // hybridSearch() result) it doesn't depend on which attribute batch
   // is currently being asked about — the whole rubric is handed over
-  // every time.
+  // every time. Note this mode never touches store.json at all, so
+  // the integrity check in src/storeIntegrity.js never runs for it —
+  // there's no workspace chunk data in play here to verify.
   let rubricMatches = null;
   if (compareAgainstRubricId) {
     let rubricTopic;
@@ -2000,15 +2121,31 @@ app.post('/query', lockGate, async (req, res) => {
   // set (that mode never calls hybridSearch() at all), and workspaceId
   // may not even be a real one in that case (see wsErr above) — so
   // this is skipped entirely rather than resolved unconditionally.
-  const excludedSourceFiles = rubricMatches ? new Set() : getExcludedSourceFiles(workspaceId);
-  // Same guard as excludedSourceFiles just above, same reason: never
-  // actually used (and workspaceId may not even be real) when
-  // rubricMatches is set. See getIncludedSourceFiles()'s own doc
-  // comment in src/documentMeta.js — this is what the "Documents
-  // included in search" report row (buildAttributeResultsHtml() in
-  // public/reportHtml.js) actually names now, rather than the
-  // excluded list.
-  const includedDocuments = rubricMatches ? [] : getIncludedSourceFiles(workspaceId);
+  //
+  // Both of these transitively call listDocuments() -> loadStore() in
+  // src/store.js (see getIncludedSourceFiles()'s own doc comment in
+  // src/documentMeta.js), which means either one can throw an
+  // IntegrityError for a workspace that fails its store-integrity
+  // check (src/storeIntegrity.js) — wrapped here, same as every other
+  // store-touching step in this route, so that failure gets a clean
+  // JSON error response and a dedicated Logs-tab entry instead of an
+  // uncaught rejection inside this async handler.
+  let excludedSourceFiles, includedDocuments;
+  try {
+    excludedSourceFiles = rubricMatches ? new Set() : getExcludedSourceFiles(workspaceId);
+    // Same guard as excludedSourceFiles just above, same reason: never
+    // actually used (and workspaceId may not even be real) when
+    // rubricMatches is set. See getIncludedSourceFiles()'s own doc
+    // comment in src/documentMeta.js — this is what the "Documents
+    // included in search" report row (buildAttributeResultsHtml() in
+    // public/reportHtml.js) actually names now, rather than the
+    // excluded list.
+    includedDocuments = rubricMatches ? [] : getIncludedSourceFiles(workspaceId);
+  } catch (err) {
+    console.error(err);
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
+    return res.status(500).json({ error: err.message, code: errorCodeFor(err) });
+  }
 
   // `batches` is what makes the "attributes per call" Advanced setting
   // work: a topic's attributes get split into one or more chunks (see
@@ -2088,7 +2225,9 @@ app.post('/query', lockGate, async (req, res) => {
         // this is what lets an exact-phrase query like "inland flooding"
         // still find a chunk containing that phrase even when its
         // embedding similarity alone wouldn't have ranked it highly
-        // enough to make a plain vector topK.
+        // enough to make a plain vector topK. It calls loadStore()
+        // internally, which verifies this workspace's integrity
+        // manifest before returning anything — see src/storeIntegrity.js.
         matches = hybridSearch(workspaceId, queryVector, retrievalQuery, topK, excludedSourceFiles);
       }
 
@@ -2223,6 +2362,7 @@ app.post('/query', lockGate, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
     logQueryActivity({
       req,
       workspaceId,
@@ -2235,7 +2375,7 @@ app.post('/query', lockGate, async (req, res) => {
       sourceChunkIds: [...new Set(allSources.map((s) => s.id))],
       chatModel: resolvedChatModel || err.model,
     });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.message, code: errorCodeFor(err) });
   }
 });
 
@@ -2278,6 +2418,16 @@ app.post('/query', lockGate, async (req, res) => {
  * or, if generation fails partway through (same caveat as the upload
  * route — the HTTP status is already committed to 200 by then):
  *   {"type":"error","error":"..."}
+ *
+ * Both the first retrieval below and every later batch's own
+ * retrieval go through hybridSearch()/hybridSearchPerDocument() ->
+ * loadStore() in src/store.js, which verifies this workspace's
+ * integrity manifest before returning any chunk — see
+ * src/storeIntegrity.js. A failure there before anything has streamed
+ * (the very first retrieval) is a normal HTTP error response; a
+ * failure in a later batch's retrieval (inside the loop) is reported
+ * as a stream {"type":"error"} event instead, same as any other
+ * mid-stream failure this route already handles.
  *
  * When an ideal-proposal topic is selected AND the "attributes per
  * call" Advanced setting splits it into more than one batch (see
@@ -2387,11 +2537,26 @@ app.post('/query/stream', lockGate, async (req, res) => {
   // hybridSearch() call in this route (firstMatches below, each later
   // batch's own retrieval, and the "retry against a wider band" pass)
   // filters against this same excluded-document set.
-  const excludedSourceFiles = rubricMatches ? new Set() : getExcludedSourceFiles(workspaceId);
-  // Same guard, same reason, as the /query route above — see
-  // getIncludedSourceFiles()'s own doc comment in
-  // src/documentMeta.js.
-  const includedDocuments = rubricMatches ? [] : getIncludedSourceFiles(workspaceId);
+  //
+  // Same integrity-failure exposure as /query above, and fixed the
+  // same way: getIncludedSourceFiles() transitively calls
+  // listDocuments() -> loadStore(), so it can throw for a tampered
+  // workspace. This happens BEFORE res.setHeader() below, i.e. before
+  // anything has streamed, so a clean HTTP error response is still
+  // possible here — same as the firstMatches retrieval's own try/catch
+  // further down already does.
+  let excludedSourceFiles, includedDocuments;
+  try {
+    excludedSourceFiles = rubricMatches ? new Set() : getExcludedSourceFiles(workspaceId);
+    // Same guard, same reason, as the /query route above — see
+    // getIncludedSourceFiles()'s own doc comment in
+    // src/documentMeta.js.
+    includedDocuments = rubricMatches ? [] : getIncludedSourceFiles(workspaceId);
+  } catch (err) {
+    console.error(err);
+    logIntegrityFailureIfApplicable(req, workspaceId, err);
+    return res.status(500).json({ error: err.message, code: errorCodeFor(err) });
+  }
 
   // "Compare across documents" mode -- see hybridSearchPerDocument()'s
   // doc comment in src/hybridSearch.js. Deliberately scoped to ONLY the
@@ -2488,6 +2653,7 @@ app.post('/query/stream', lockGate, async (req, res) => {
         return;
       }
       console.error(err);
+      logIntegrityFailureIfApplicable(req, workspaceId, err);
       logQueryActivity({ req, workspaceId, question, topic, compareAgainstRubricId, status: 'error', error: err.message });
       return res.status(500).json({ error: err.message });
     }
@@ -2501,7 +2667,26 @@ app.post('/query/stream', lockGate, async (req, res) => {
     // See the matching comment on /query above — distinguishes a
     // genuinely empty workspace from one where every document is
     // currently excluded from search.
-    const totalDocCount = listDocuments(workspaceId).length;
+    //
+    // By this point headers are already flushed (200, NDJSON), so a
+    // failure here can no longer become a clean HTTP error response —
+    // same reasoning as every other post-stream-start failure in this
+    // route. listDocuments() -> loadStore() succeeded moments ago for
+    // firstMatches above, so this failing is a narrow, unlikely
+    // window (something would have to tamper with the file in the
+    // few milliseconds since), but it's still possible, so it's
+    // handled the same way as everything else here rather than left
+    // to crash the handler.
+    let totalDocCount;
+    try {
+      totalDocCount = listDocuments(workspaceId).length;
+    } catch (err) {
+      console.error(err);
+      logIntegrityFailureIfApplicable(req, workspaceId, err);
+      logQueryActivity({ req, workspaceId, question, topic, compareAgainstRubricId, status: 'error', error: err.message });
+      send({ type: 'error', error: err.message, code: errorCodeFor(err) });
+      return res.end();
+    }
     const noDocsAnswer = totalDocCount === 0
       ? `No documents have been embedded yet in workspace "${workspaceId}". Run /embed first.`
       : `Every document in workspace "${workspaceId}" is currently excluded from search (see the Documents tab's Include checkboxes).`;
@@ -2912,7 +3097,12 @@ app.post('/query/stream', lockGate, async (req, res) => {
     // only gets updated once chat() returns normally, which it never
     // does on a thrown error. Folding it in here means the log still
     // captures a genuine partial answer instead of nothing, for
-    // exactly the case this matters most — an aborted stream.
+    // exactly the case this matters most — an aborted stream. A
+    // mid-batch integrity failure (hybridSearch() -> loadStore()
+    // throwing — see src/storeIntegrity.js) also lands here, same as
+    // any other mid-loop error; logIntegrityFailureIfApplicable()
+    // below adds the dedicated Logs-tab entry for that case on top of
+    // the ordinary logging this catch already does.
     const loggedAnswer = err.partialText
       ? (combinedAnswer ? combinedAnswer + '\n\n' : '') + err.partialText
       : combinedAnswer;
@@ -2932,7 +3122,8 @@ app.post('/query/stream', lockGate, async (req, res) => {
       });
     } else {
       console.error(err);
-      send({ type: 'error', error: err.message });
+      logIntegrityFailureIfApplicable(req, workspaceId, err);
+      send({ type: 'error', error: err.message, code: errorCodeFor(err) });
       logQueryActivity({
         req,
         workspaceId,

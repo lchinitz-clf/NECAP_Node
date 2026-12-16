@@ -748,6 +748,55 @@ function setWorkspaceDocCount(includedCount, totalCount) {
   refreshLivePerDocSuggestion();
 }
 
+/**
+ * Classifies a document-list load failure using the error message
+ * text src/storeIntegrity.js is known to produce (getKey()'s
+ * IntegrityConfigError message, and verifyAgainstManifest()'s two
+ * IntegrityError messages — "no-baseline" and the tamper-detected
+ * ones). This is a soft coupling to that wording, not a structured
+ * error code from the server — a more robust version would have the
+ * relevant routes in index.js add e.g. {error, code:"integrity_failure"}
+ * to their JSON error body and have this check that instead. Matching
+ * on message text is good enough for now since these specific strings
+ * are only ever produced by storeIntegrity.js, which hasn't changed.
+ *
+ * Returns:
+ *   'tamper' — an actual integrity-check failure: tampering detected,
+ *              or a pre-existing workspace that's never been
+ *              baselined. "Re-initialize this area" below can recover
+ *              from either (it rebuilds from the files still in
+ *              uploads/ and writes a fresh manifest), and so can
+ *              "Delete this area" as a last resort.
+ *   'config' — NECAP_INTEGRITY_KEY isn't set on the server at all.
+ *              Neither Area maintenance button fixes this — it's a
+ *              deployment problem, not something wrong with this
+ *              area's data.
+ *   null     — anything else (an incomplete workspace name typed
+ *              mid-edit, a network hiccup, ...) — keep the existing
+ *              silent-hide behavior for those.
+ */
+function classifyDocumentsLoadError(err) {
+  if (!err) return null;
+  // Preferred: a structured code from the server (see errorCodeFor()
+  // in index.js) -- added specifically so this check doesn't depend
+  // on exact error message wording. The message-text fallback below
+  // only matters while talking to a server that hasn't been restarted
+  // with that update yet.
+  if (err.code === 'integrity_config_error') return 'config';
+  if (err.code === 'integrity_failure') return 'tamper';
+
+  const message = err.message;
+  if (!message) return null;
+  if (message.startsWith('NECAP_INTEGRITY_KEY is not set.')) return 'config';
+  if (
+    message.startsWith('Integrity check failed for workspace') ||
+    message.startsWith('No integrity baseline exists for workspace')
+  ) {
+    return 'tamper';
+  }
+  return null;
+}
+
 // Shows what's actually embedded (grouped by source filename) in
 // whatever workspace is currently entered above, with a Remove
 // button per document. Also doubles as the easiest way to spot an
@@ -765,7 +814,11 @@ async function refreshDocuments() {
   try {
     const res = await fetch(`/workspaces/${encodeURIComponent(id)}/documents`);
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to load documents');
+    if (!res.ok) {
+      const err = new Error(data.error || 'Failed to load documents');
+      if (data.code) err.code = data.code; // see errorCodeFor() in index.js
+      throw err;
+    }
 
     documentsWrap.style.display = 'block';
     documentsBody.innerHTML = '';
@@ -868,13 +921,58 @@ async function refreshDocuments() {
     }
     populateBlockLookupDocuments(data.documents);
   } catch (err) {
-    // Non-fatal — an invalid/incomplete workspace name typed
-    // mid-edit will 400 here transiently, which is fine; just hide
-    // the section rather than showing an error for that.
     console.warn('Could not load documents:', err);
-    documentsWrap.style.display = 'none';
+    const failureKind = classifyDocumentsLoadError(err);
+    
+    if (!failureKind) {
+      // Non-fatal — an invalid/incomplete workspace name typed
+      // mid-edit will 400 here transiently, which is fine; just hide
+      // the section rather than showing an error for that.
+      documentsWrap.style.display = 'none';
+      setWorkspaceDocCount();
+      resetBlockLookup();
+      return;
+    }
+
+    // An integrity problem is NOT the transient, hide-and-say-nothing
+    // case above — it's real and actionable, and the whole point of
+    // this branch is to keep "Area maintenance" (Re-initialize this
+    // area / Delete this area) reachable, since those buttons live
+    // inside this same documentsWrap card. Hiding the whole card (the
+    // old behavior, still used above for the transient case) hid an
+    // end user's only way to recover right along with the broken
+    // document list.
+    documentsWrap.style.display = 'block';
+    documentsBody.innerHTML = '';
+    documentsEmpty.textContent = '';
+    documentsExcludedNote.style.display = 'none';
     setWorkspaceDocCount();
     resetBlockLookup();
+    // Area maintenance is hidden outright for readonly (see
+    // .role-readonly #areaMaintenanceSection in style.css) — telling
+    // that user to click a button they can't see would just be
+    // confusing, so the message is tailored to who can actually act.
+    const canRecover = currentRole === 'admin';
+
+    if (failureKind === 'config') {
+      documentsError.innerHTML =
+        `<strong>This area's documents can't be checked right now.</strong><br>${escapeHtml(err.message)}<br><br>` +
+        `This is a server configuration problem, not something wrong with this area's data — ` +
+        (canRecover
+          ? `Re-initialize and Delete below won't fix it. Contact whoever administers this server.`
+          : `an administrator needs to fix it on the server.`);
+    } else {
+      documentsError.innerHTML =
+        `<strong>This area's documents failed an integrity check and can't be shown.</strong><br>${escapeHtml(err.message)}<br><br>` +
+        `This usually means a file was changed outside the app, or — for a long-existing area — it was never baselined after this check was added. ` +
+        (canRecover
+          ? `<strong>Re-initialize this area</strong> below rebuilds the index from the files still uploaded here and should resolve this ` +
+            `(only documents imported through this app are recovered that way). If that doesn't help, <strong>Delete this area</strong> below ` +
+            `removes it entirely so you can re-import from the original files.`
+          : `An administrator can resolve this using "Re-initialize this area" or "Delete this area" on this page.`);
+    }
+    documentsError.style.display = 'block';
+    documentsToggle.forceOpen();
   }
 }
 
@@ -1870,7 +1968,7 @@ function initSectionToggle(details, storageKey) {
 }
 
 let documentsDetails, answerDetails, attributeResultsDetails, importDetails, rubricDetails;
-let answerToggle;
+let answerToggle, documentsToggle;
 
 // ---- Tabs (hamburger menu) ----
 //
@@ -4227,7 +4325,7 @@ function init() {
   // need plain persistence; the answer section additionally gets
   // force-opened at the start of every new query (see the submit
   // handler below), so its own return value is kept.
-  initSectionToggle(documentsDetails, 'local-rag:documentsOpen');
+  documentsToggle = initSectionToggle(documentsDetails, 'local-rag:documentsOpen');
   answerToggle = initSectionToggle(answerDetails, 'local-rag:answerOpen');
   initSectionToggle(attributeResultsDetails, 'local-rag:attributeResultsOpen');
   initSectionToggle(importDetails, 'local-rag:importOpen');

@@ -1,0 +1,5 @@
+The current certificates expiry date:
+echo | openssl s_client -connect necap.clf.org:443 -servername necap.clf.org 2>/dev/null | openssl x509 -noout -dates
+
+Renewal activity (run on the VM itself)
+sudo journalctl -u caddy | grep -iE "renew|obtain|error"
