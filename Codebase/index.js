@@ -38,7 +38,7 @@ const { inspectWorkbook, convertSheetToAttributes } = require('./src/xlsxImport'
 const { logQueryActivity, logAction } = require('./src/activityLog');
 const { getAllDescriptions, setDescription, deleteDescription, getExcludedSourceFiles, getIncludedSourceFiles, setIncluded } = require('./src/documentMeta');
 const { isValidLogFileName, listLogFiles, summarizeLogFile, getLogEntry, getLogEntryAnswer } = require('./src/logViewer');
-const { basicAuth, resolveRole } = require('./src/basicAuth');
+const { basicAuth, resolveRole, renewSession, getAuthTimeoutMinutes } = require('./src/basicAuth');
 const { sendRubricCompletionEmail } = require('./src/emailNotify');
 const appLock = require('./src/appLock');
 const reservationQueue = require('./src/reservationQueue');
@@ -151,6 +151,22 @@ app.get('/health', (req, res) => {
  */
 app.get('/auth/me', (req, res) => {
   res.json({ user: req.authUser || null, role: resolveRole(req.authUser) });
+});
+
+/**
+ * POST /auth/renew
+ *
+ * The one and only trigger src/basicAuth.js's optional absolute
+ * session-timeout feature (AUTH_TIMEOUT_MINUTES) treats as proof a
+ * fresh login actually happened -- see sessionStartedAt's own doc
+ * comment there for why it can't just be "any accepted request".
+ * Called by script.js once on page load, and again every time it
+ * deliberately forces the browser to re-prompt for credentials once
+ * the client-tracked expiry is reached.
+ */
+app.post('/auth/renew', (req, res) => {
+  renewSession(req.authUser);
+  res.json({ ok: true, timeoutMinutes: getAuthTimeoutMinutes() });
 });
 
 /**

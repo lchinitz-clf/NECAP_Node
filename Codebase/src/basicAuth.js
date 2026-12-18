@@ -223,6 +223,79 @@ function sendAuthRequired(res) {
   res.status(401).send('Authentication required.');
 }
 
+const appLock = require('./appLock');
+
+// Optional absolute session timeout. Unset (the default) disables
+// this entirely -- same "unconfigured = permissive" convention as
+// AUTH_USER/AUTH_USERS above. Deliberately ABSOLUTE (time since the
+// session last renewed), not idle/sliding -- this app's own two
+// always-open SSE connections (lock-status, chat) make a true idle
+// timeout unworkable: the server can't tell that traffic apart from
+// genuine activity, so it would almost never actually fire.
+const AUTH_TIMEOUT_MINUTES = (() => {
+  const raw = process.env.AUTH_TIMEOUT_MINUTES;
+  if (!raw) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    console.warn(`[basicAuth] Ignoring invalid AUTH_TIMEOUT_MINUTES="${raw}" (must be a positive number) — session timeout is disabled.`);
+    return null;
+  }
+  return n;
+})();
+const AUTH_TIMEOUT_MS = AUTH_TIMEOUT_MINUTES !== null ? AUTH_TIMEOUT_MINUTES * 60 * 1000 : null;
+
+// Per-username "this session cycle started at" timestamp. In-memory
+// only (same convention as src/appLock.js) -- a restart resetting
+// everyone's clock is correct, not a gap. Reset ONLY by a successful
+// POST /auth/renew hit (see the exemption inside basicAuth() below,
+// and renewSession() at the bottom of this file) -- never by an
+// ordinary accepted request to any other route. That's deliberate:
+// Basic Auth resends byte-identical credentials whether a human just
+// retyped them or the browser/an SSE reconnect silently resent what
+// it already had cached, so an ordinary request can never be trusted
+// as proof a fresh login actually happened. Only a hit on the one
+// dedicated route can be.
+const sessionStartedAt = new Map();
+
+function isSessionExpired(username) {
+  if (AUTH_TIMEOUT_MS === null) return false;
+  const startedAt = sessionStartedAt.get(username);
+  if (startedAt === undefined) {
+    // First time this username has ever been seen (or first time
+    // since a restart) -- start its clock now rather than treating
+    // "never recorded" as "expired".
+    sessionStartedAt.set(username, Date.now());
+    return false;
+  }
+  return Date.now() - startedAt > AUTH_TIMEOUT_MS;
+}
+
+// Lets whoever currently holds the whole-app lock (src/appLock.js)
+// keep working through an absolute-timeout expiry without being
+// interrupted mid-run -- approved design: the timeout is meant to
+// catch someone who's stepped away, not someone actively running a
+// 20-minute rubric analysis. Once their run ends and the lock
+// releases, their very next request is evaluated normally again --
+// no special-casing needed for that, it falls out of this check
+// simply no longer applying.
+function isCurrentLockHolder(username) {
+  const status = appLock.getStatus();
+  return status.locked && status.user === username;
+}
+
+// Called by POST /auth/renew in index.js once basicAuth() has already
+// let that request through (see the path exemption below for why
+// that route specifically is never itself blocked by an expired
+// session -- otherwise there'd be no way back in once expired at
+// all).
+function renewSession(username) {
+  if (username) sessionStartedAt.set(username, Date.now());
+}
+
+function getAuthTimeoutMinutes() {
+  return AUTH_TIMEOUT_MINUTES;
+}
+
 /**
  * Express middleware. Mounted as the very first `app.use()` in
  * index.js - ahead of express.json(), express.static(), and every
@@ -257,6 +330,15 @@ function basicAuth(req, res, next) {
       const password = decoded.slice(sep + 1);
       const expectedPassword = configuredUsers.get(username);
       if (expectedPassword !== undefined && timingSafeStringEqual(password, expectedPassword)) {
+        // /auth/renew is deliberately exempt from its own check -- it's
+        // the only route whose whole job is clearing an expired
+        // session, so it can never itself be blocked by one; a
+        // correctly-retyped password has to be able to reach it even
+        // when every other route is currently rejecting this username.
+        const isRenewRequest = req.method === 'POST' && req.path === '/auth/renew';
+        if (!isRenewRequest && isSessionExpired(username) && !isCurrentLockHolder(username)) {
+          return sendAuthRequired(res);
+        }
         req.authUser = username;
         return next();
       }
@@ -266,4 +348,4 @@ function basicAuth(req, res, next) {
   sendAuthRequired(res);
 }
 
-module.exports = { basicAuth, resolveRole, VALID_ROLES };
+module.exports = { basicAuth, resolveRole, VALID_ROLES, renewSession, getAuthTimeoutMinutes };
